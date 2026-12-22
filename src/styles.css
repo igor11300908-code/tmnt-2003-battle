@@ -7021,6 +7021,242 @@ body,
   }
 }
 
+/* ============================================================================
+   GLOBAL VISUAL POLISH & UI JUICE EVERYWHERE (MENUS, SHOP, DEAL, ALBUM, HUD)
+   ============================================================================ */
+
+/* 1. Global Tactile Click-Ripple + 6 Micro-Sparks */
+.global-click-vfx-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 220;
+  overflow: hidden;
+}
+
+.click-vfx-ring {
+  position: fixed;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  margin-top: -6px;
+  border-radius: 50%;
+  border: 2.5px solid var(--vfx-col, #4ade80);
+  box-shadow: 0 0 12px var(--vfx-col, #4ade80);
+  animation: clickRingExpand 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes clickRingExpand {
+  0% { transform: scale(0.5); opacity: 0.95; }
+  100% { transform: scale(4.2); opacity: 0; }
+}
+
+.click-vfx-ring .cv-s {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px;
+  border-radius: 50%;
+  background: var(--vfx-col, #fde047);
+  box-shadow: 0 0 6px var(--vfx-col, #fde047);
+}
+
+.click-vfx-ring .s1 { animation: cvSpark1 0.45s ease-out forwards; }
+.click-vfx-ring .s2 { animation: cvSpark2 0.45s ease-out forwards; }
+.click-vfx-ring .s3 { animation: cvSpark3 0.45s ease-out forwards; }
+.click-vfx-ring .s4 { animation: cvSpark4 0.45s ease-out forwards; }
+.click-vfx-ring .s5 { animation: cvSpark5 0.45s ease-out forwards; }
+.click-vfx-ring .s6 { animation: cvSpark6 0.45s ease-out forwards; }
+
+@keyframes cvSpark1 { to { transform: translate(16px, -10px) scale(0); opacity: 0; } }
+@keyframes cvSpark2 { to { transform: translate(-16px, -10px) scale(0); opacity: 0; } }
+@keyframes cvSpark3 { to { transform: translate(18px, 6px) scale(0); opacity: 0; } }
+@keyframes cvSpark4 { to { transform: translate(-18px, 6px) scale(0); opacity: 0; } }
+@keyframes cvSpark5 { to { transform: translate(0px, -18px) scale(0); opacity: 0; } }
+@keyframes cvSpark6 { to { transform: translate(0px, 16px) scale(0); opacity: 0; } }
+
+/* 2. Floating Coin Delta & Wallet Pop */
+.res-chip.gold {
+  position: relative;
+}
+
+.res-chip.gold.coin-bump {
+  animation: walletBump 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes walletBump {
+  0% { transform: skewX(-6deg) scale(1); }
+  40% { transform: skewX(-6deg) scale(1.18); filter: brightness(1.25); }
+  100% { transform: skewX(-6deg) scale(1); }
+}
+
+.coin-delta-float {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%) skewX(6deg);
+  margin-top: 4px;
+  font-family: 'Russo One', sans-serif;
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 90;
+  text-shadow: 1.5px 1.5px 0 #04070d, -1px -1px 0 #04070d;
+  animation: coinDeltaRise 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.coin-delta-float.pos { color: #fde047; }
+.coin-delta-float.neg { color: #f87171; }
+
+@keyframes coinDeltaRise {
+  0% { opacity: 0; transform: translate(-50%, 6px) skewX(6deg) scale(0.7); }
+  22% { opacity: 1; transform: translate(-50%, 0px) skewX(6deg) scale(1.12); }
+  100% { opacity: 0; transform: translate(-50%, 16px) skewX(6deg) scale(0.95); }
+}
+
+/* 3. Smooth Screen Entrance & Modal Pop */
+.console-content > * {
+  animation: screenSmoothEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes screenSmoothEnter {
+  from { opacity: 0; transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.modal-backdrop {
+  animation: backdropFadeIn 0.2s ease-out;
+}
+
+.modal-backdrop > * {
+  animation: modalPopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes backdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalPopIn {
+  from { opacity: 0; transform: scale(0.9) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* 4. Main Menu Periodic Glossy Sheen Sweep on Giant PLAY Button + Neon Title Breath */
+.hub-battle-cta {
+  position: relative;
+  overflow: hidden;
+}
+
+.hub-battle-cta::after {
+  content: '';
+  position: absolute;
+  top: -20%;
+  left: -60%;
+  width: 42%;
+  height: 140%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: skewX(-24deg);
+  pointer-events: none;
+  animation: ctaSheenSweep 3.4s ease-in-out infinite;
+}
+
+@keyframes ctaSheenSweep {
+  0%, 62% { left: -60%; opacity: 0; }
+  72% { opacity: 1; }
+  100% { left: 135%; opacity: 0; }
+}
+
+.hub-title {
+  animation: hubTitleGlow 3.2s ease-in-out infinite alternate;
+}
+
+@keyframes hubTitleGlow {
+  0% { filter: drop-shadow(0 0 6px rgba(74, 222, 128, 0.25)); }
+  100% { filter: drop-shadow(0 0 18px rgba(74, 222, 128, 0.6)); }
+}
+
+/* 5. Staggered 10-Card Deal Entrance Animation */
+.deal-slot {
+  animation: dealCardEnter 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.deal-slot:nth-child(1) { animation-delay: 0.02s; }
+.deal-slot:nth-child(2) { animation-delay: 0.06s; }
+.deal-slot:nth-child(3) { animation-delay: 0.1s; }
+.deal-slot:nth-child(4) { animation-delay: 0.14s; }
+.deal-slot:nth-child(5) { animation-delay: 0.18s; }
+.deal-slot:nth-child(6) { animation-delay: 0.22s; }
+.deal-slot:nth-child(7) { animation-delay: 0.26s; }
+.deal-slot:nth-child(8) { animation-delay: 0.3s; }
+.deal-slot:nth-child(9) { animation-delay: 0.34s; }
+.deal-slot:nth-child(10) { animation-delay: 0.38s; }
+
+@keyframes dealCardEnter {
+  from { opacity: 0; transform: scale(0.76) rotateZ(-4deg); }
+  to { opacity: 1; transform: scale(1) rotateZ(0deg); }
+}
+
+/* 6. Shop Rotating Golden Showcase Rays Behind Mega-Tin & Pack Pedestal Glow */
+.mega-tin-banner {
+  position: relative;
+  overflow: hidden;
+}
+
+.mega-tin-banner::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 65px;
+  width: 240px;
+  height: 240px;
+  margin-top: -120px;
+  margin-left: -120px;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(250, 204, 21, 0.16) 0deg 14deg,
+    transparent 14deg 30deg
+  );
+  -webkit-mask-image: radial-gradient(circle, #000 0%, transparent 70%);
+  mask-image: radial-gradient(circle, #000 0%, transparent 70%);
+  pointer-events: none;
+  animation: shopRaysSpin 16s linear infinite;
+}
+
+@keyframes shopRaysSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.shop-pack-card {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.shop-pack-card:hover {
+  box-shadow: 5px 5px 0 #04070d, 0 0 22px rgba(74, 222, 128, 0.32) !important;
+}
+
+/* 7. Alive Pulsing Leading Badges in Battle Districts */
+.loc-power-badge.lead-player {
+  animation: badgeGlowGreen 2.2s ease-in-out infinite alternate;
+}
+
+.loc-power-badge.lead-ai {
+  animation: badgeGlowRed 2.2s ease-in-out infinite alternate;
+}
+
+@keyframes badgeGlowGreen {
+  0% { box-shadow: 2.5px 2.5px 0 #04070d, 0 0 8px rgba(74, 222, 128, 0.4); }
+  100% { box-shadow: 2.5px 2.5px 0 #04070d, 0 0 18px rgba(74, 222, 128, 0.85); }
+}
+
+@keyframes badgeGlowRed {
+  0% { box-shadow: 2.5px 2.5px 0 #04070d, 0 0 8px rgba(239, 68, 68, 0.4); }
+  100% { box-shadow: 2.5px 2.5px 0 #04070d, 0 0 18px rgba(239, 68, 68, 0.85); }
+}
+
 /* ==================== HOVER ABILITY TOOLTIP ==================== */
 .hover-tooltip {
   position: fixed;

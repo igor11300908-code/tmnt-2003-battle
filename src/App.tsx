@@ -39,6 +39,7 @@ import { AlbumScreen } from './components/AlbumScreen';
 import { AmbientCanvas } from './components/AmbientCanvas';
 import { PvpLobbyModal } from './components/PvpLobbyModal';
 import { DailyQuestsModal } from './components/DailyQuestsModal';
+import { ClickRippleOverlay } from './components/ClickRippleOverlay';
 import { CardView, HoverPayload } from './components/CardView';
 import { sfx } from './game/sound';
 import {
@@ -79,6 +80,21 @@ export default function App() {
   const [showQuests, setShowQuests] = useState(false);
   const [dailyQuests, setDailyQuests] = useState<DailyQuestsState>(() => loadDailyQuests());
   const [slashTransition, setSlashTransition] = useState(false);
+  const [coinDeltaPop, setCoinDeltaPop] = useState<{ id: number; amount: number } | null>(null);
+  const prevCoinsRef = useRef<number>(profile.coins);
+
+  useEffect(() => {
+    const diff = profile.coins - prevCoinsRef.current;
+    prevCoinsRef.current = profile.coins;
+    if (diff !== 0) {
+      const id = Date.now();
+      setCoinDeltaPop({ id, amount: diff });
+      const t = window.setTimeout(() => {
+        setCoinDeltaPop((cur) => (cur?.id === id ? null : cur));
+      }, 1050);
+      return () => window.clearTimeout(t);
+    }
+  }, [profile.coins]);
   const [muted, setMuted] = useState<boolean>(() => sfx.isMuted());
 
   // Online PvP WebSocket state
@@ -368,6 +384,9 @@ export default function App() {
       {/* Fullscreen Live Animated NY Rooftops & Mutagen Rain visible on both sides! */}
       <AmbientCanvas />
 
+      {/* Global Tactile Click-Ripple & Micro-Sparks VFX across all screens */}
+      <ClickRippleOverlay />
+
       {/* Centered Marvel Snap PC Portrait Console (constant width across all tabs!) */}
       <div className="snap-pc-console">
         {/* Diagonal Katana Slash Comic Transition Overlay */}
@@ -394,13 +413,21 @@ export default function App() {
 
           <div className="ctb-resources">
             <button
-              className="res-chip gold"
+              className={`res-chip gold ${coinDeltaPop ? 'coin-bump' : ''}`}
               onClick={() => {
                 setHovered(null);
                 setTab('shop');
               }}
             >
               <Coins size={14} /> {profile.coins}
+              {coinDeltaPop && (
+                <span
+                  key={coinDeltaPop.id}
+                  className={`coin-delta-float ${coinDeltaPop.amount > 0 ? 'pos' : 'neg'}`}
+                >
+                  {coinDeltaPop.amount > 0 ? `+${coinDeltaPop.amount}` : coinDeltaPop.amount}
+                </span>
+              )}
             </button>
             <span className="res-chip green">
               <FlaskConical size={14} /> {profile.mutagen}
