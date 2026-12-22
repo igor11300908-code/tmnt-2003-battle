@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import { ALL_CARDS, getCardDef } from '../game/catalog';
 import { getRankProgress, PlayerProfile } from '../game/progression';
-import { Shield, Swords, Trophy, Users, Zap } from 'lucide-react';
+import { ScrollText, Shield, Swords, Trophy, Users, Zap } from 'lucide-react';
 
 interface MainMenuProps {
   profile: PlayerProfile;
+  questsDoneCount: number;
+  questsClaimableCount: number;
   onStartBattle: () => void;
   onOpenPvp: () => void;
+  onOpenQuests: () => void;
   onOpenShop: () => void;
   onOpenAlbum: () => void;
   onOpenCollection: () => void;
@@ -15,8 +18,11 @@ interface MainMenuProps {
 
 export const MainMenu: React.FC<MainMenuProps> = ({
   profile,
+  questsDoneCount,
+  questsClaimableCount,
   onStartBattle,
   onOpenPvp,
+  onOpenQuests,
   onOpenCollection,
 }) => {
   const [parallax, setParallax] = useState({ rx: 0, ry: 0 });
@@ -98,6 +104,25 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Daily Quests Comic Bar */}
+      <button
+        className={`hub-quests-bar ${questsClaimableCount > 0 ? 'has-claimable' : ''}`}
+        onClick={onOpenQuests}
+      >
+        <div className="hqb-left">
+          <ScrollText size={18} />
+          <div>
+            <div className="hqb-title">ЕЖЕДНЕВНЫЕ ЗАДАНИЯ</div>
+            <div className="hqb-sub">5 миссий на сегодня · 3 сложности</div>
+          </div>
+        </div>
+        {questsClaimableCount > 0 ? (
+          <span className="hqb-claim-pill">ЗАБРАТЬ ({questsClaimableCount})!</span>
+        ) : (
+          <span className="hqb-progress-pill">{questsDoneCount} / 5</span>
+        )}
+      </button>
 
       {/* Unlocked Squad Strip */}
       <div className="hub-deck-bar" onClick={onOpenCollection}>

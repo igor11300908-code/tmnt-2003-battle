@@ -13,6 +13,15 @@ import {
 import { COMBAT_FACTIONS, FACTION_META, getFactionAbilityInfo } from './game/factions';
 import { OpenRoomInfo, pvpClient } from './game/pvpClient';
 import {
+  countClaimableQuests,
+  DailyQuestsState,
+  incrementQuestMetrics,
+  loadDailyQuests,
+  QuestDef,
+  QuestMetric,
+  saveDailyQuests,
+} from './game/quests';
+import {
   loadProfile,
   PlayerProfile,
   RARITY_META,
@@ -29,6 +38,7 @@ import { ShopScreen } from './components/ShopScreen';
 import { AlbumScreen } from './components/AlbumScreen';
 import { AmbientCanvas } from './components/AmbientCanvas';
 import { PvpLobbyModal } from './components/PvpLobbyModal';
+import { DailyQuestsModal } from './components/DailyQuestsModal';
 import { CardView, HoverPayload } from './components/CardView';
 import { sfx } from './game/sound';
 import {
@@ -66,6 +76,8 @@ export default function App() {
   const [inspectedCard, setInspectedCard] = useState<CardDef | null>(null);
   const [hovered, setHovered] = useState<HoverPayload | null>(null);
   const [showGuide, setShowGuide] = useState(false);
+  const [showQuests, setShowQuests] = useState(false);
+  const [dailyQuests, setDailyQuests] = useState<DailyQuestsState>(() => loadDailyQuests());
   const [slashTransition, setSlashTransition] = useState(false);
   const [muted, setMuted] = useState<boolean>(() => sfx.isMuted());
 
@@ -249,6 +261,27 @@ export default function App() {
     saveProfile(profile);
   }, [profile]);
 
+  useEffect(() => {
+    saveDailyQuests(dailyQuests);
+  }, [dailyQuests]);
+
+  const handleTrackQuest = (deltas: Partial<Record<QuestMetric, number>>) => {
+    setDailyQuests((prev) => incrementQuestMetrics(prev, deltas));
+  };
+
+  const handleClaimQuest = (quest: QuestDef) => {
+    if (dailyQuests.claimed[quest.id]) return;
+    sfx.rareDrop();
+    setDailyQuests((prev) => ({
+      ...prev,
+      claimed: { ...prev.claimed, [quest.id]: true },
+    }));
+    setProfile((prev) => ({
+      ...prev,
+      coins: prev.coins + quest.reward,
+    }));
+  };
+
   const handleBeginOperation = () => {
     setHovered(null);
     // Starting solo battle clears any lingering PvP room state
@@ -296,10 +329,19 @@ export default function App() {
       wins: prev.wins + (winner === 'player' ? 1 : 0),
       matches: prev.matches + 1,
     }));
+    handleTrackQuest({
+      matches_played: 1,
+      wins: winner === 'player' ? 1 : 0,
+      locations_won: rankPointsEarned,
+      sweep_win: rankPointsEarned === 3 ? 1 : 0,
+      total_power: coinsEarned,
+      pvp_matches: pvpRole ? 1 : 0,
+    });
   };
 
   const handleUpgradeCard = (cardId: string) => {
     setProfile((prev) => upgradeCard(prev, cardId));
+    handleTrackQuest({ cards_upgraded: 1 });
   };
 
   const getTooltipStyle = (h: HoverPayload): React.CSSProperties => {
@@ -388,6 +430,10 @@ export default function App() {
           {tab === 'menu' && (
             <MainMenu
               profile={profile}
+              questsDoneCount={
+                dailyQuests.questIds.filter((id) => dailyQuests.claimed[id]).length
+              }
+              questsClaimableCount={countClaimableQuests(dailyQuests)}
               onStartBattle={handleBeginOperation}
               onOpenPvp={() => {
                 setHovered(null);
@@ -395,6 +441,10 @@ export default function App() {
                 setShowPvpLobby(true);
                 pvpClient.connect();
                 pvpClient.send({ type: 'list_rooms' });
+              }}
+              onOpenQuests={() => {
+                setHovered(null);
+                setShowQuests(true);
               }}
               onOpenShop={() => {
                 setHovered(null);
@@ -418,6 +468,7 @@ export default function App() {
               setProfile={setProfile}
               onInspectCard={setInspectedCard}
               onHoverCard={setHovered}
+              onPackOpened={() => handleTrackQuest({ packs_opened: 1 })}
             />
           )}
 
@@ -476,6 +527,7 @@ export default function App() {
               }}
               onInspectCard={setInspectedCard}
               onHoverCard={setHovered}
+              onTrackQuest={handleTrackQuest}
               pvpConfig={
                 pvpRole
                   ? {
@@ -691,6 +743,15 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Daily Quests Modal */}
+      {showQuests && (
+        <DailyQuestsModal
+          questsState={dailyQuests}
+          onClaimQuest={handleClaimQuest}
+          onClose={() => setShowQuests(false)}
+        />
       )}
 
       {/* Online PvP Room Lobby Modal */}

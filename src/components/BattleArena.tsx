@@ -15,6 +15,7 @@ import {
 import { getCardDef } from '../game/catalog';
 import { FACTION_META, getFactionAbilityInfo } from '../game/factions';
 import { getRankProgress } from '../game/progression';
+import { QuestMetric } from '../game/quests';
 import { sfx } from '../game/sound';
 import { CardDef, Faction, GameState } from '../game/types';
 import { CardView, HoverPayload } from './CardView';
@@ -49,6 +50,7 @@ interface BattleArenaProps {
   onOpenDeckBuilder: () => void;
   onInspectCard: (card: CardDef) => void;
   onHoverCard: (payload: HoverPayload | null) => void;
+  onTrackQuest?: (deltas: Partial<Record<QuestMetric, number>>) => void;
   pvpConfig?: PvpBattleConfig | null;
 }
 
@@ -64,6 +66,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   onOpenDeckBuilder,
   onInspectCard,
   onHoverCard,
+  onTrackQuest,
   pvpConfig,
 }) => {
   const vfxRef = useRef<BattleVfxHandle>(null);
@@ -165,6 +168,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       triggerAbilityCallout(locIndex, def);
       triggerComicBurst(locIndex, def);
       triggerCutIn(def, 'player');
+      if (onTrackQuest) {
+        const deltas: Partial<Record<QuestMetric, number>> = {};
+        if (def.isSkill || def.faction === 'Бонус') deltas.play_skill = 1;
+        else if (def.faction === 'Герой') deltas.play_hero = 1;
+        else if (def.faction === 'Злодей') deltas.play_villain = 1;
+        else if (def.faction === 'Существо') deltas.play_creature = 1;
+        else if (def.faction === 'Робот') deltas.play_robot = 1;
+        else if (def.faction === 'Пурпурные драконы') deltas.play_dragon = 1;
+        if (def.rarity !== 'О') deltas.play_rare_plus = 1;
+        onTrackQuest(deltas);
+      }
     } else {
       sfx.cardPlace();
       vfxRef.current?.impact(locIndex, '#4ade80', 'sm');
@@ -451,6 +465,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     setTimeout(() => setShaking(false), 420);
     setTimeout(() => setShowKawabangaBanner(false), 950);
     setGame((prev) => playerSnap(prev));
+    if (onTrackQuest) onTrackQuest({ kawabanga_used: 1 });
     if (pvpConfig) pvpConfig.onSnap();
   };
 

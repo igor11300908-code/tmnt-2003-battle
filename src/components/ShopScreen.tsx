@@ -27,6 +27,7 @@ interface ShopScreenProps {
   setProfile: React.Dispatch<React.SetStateAction<PlayerProfile>>;
   onInspectCard: (card: CardDef) => void;
   onHoverCard: (payload: HoverPayload | null) => void;
+  onPackOpened?: () => void;
 }
 
 type OpenStage = 'sealed' | 'opening' | 'cards';
@@ -36,6 +37,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
   setProfile,
   onInspectCard,
   onHoverCard,
+  onPackOpened,
 }) => {
   const [openingResult, setOpeningResult] = useState<PackOpenResult | null>(null);
   const [stage, setStage] = useState<OpenStage>('sealed');
@@ -49,6 +51,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
     const res = openShopPack(profile, pack);
     if (!res) return;
     setProfile(res.updatedProfile);
+    if (onPackOpened) onPackOpened();
     setOpeningResult(res);
     setStage('sealed');
     setFlippedIndices(new Set());
