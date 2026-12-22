@@ -166,7 +166,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       sfx.playForCard(def);
       vfxRef.current?.playCardAbility(locIndex, def);
       triggerAbilityCallout(locIndex, def);
-      triggerComicBurst(locIndex, def);
       triggerCutIn(def, 'player');
       if (onTrackQuest) {
         const deltas: Partial<Record<QuestMetric, number>> = {};
@@ -343,26 +342,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       window.setTimeout(() => setShowFinalRoundBanner(false), 1150);
     }
 
-    // Fire staggered signature 3D Ability Animations for every played player card + newly revealed AI card!
+    // Fire silky staggered 3D weapon & ribbon animations for every played player card + newly revealed AI card!
     let animStep = 0;
     queuedSnapshot.forEach(({ locIndex, def }) => {
-      const delay = animStep * 210;
+      const delay = animStep * 320;
       animStep += 1;
       window.setTimeout(() => {
         vfxRef.current?.playCardAbility(locIndex, def);
         triggerAbilityCallout(locIndex, def);
-        triggerComicBurst(locIndex, def);
       }, delay);
     });
     for (let i = 0; i < 3; i++) {
       const newAiCards = next.locations[i].aiCards.slice(prevAiCounts[i]);
       newAiCards.forEach((inst) => {
         const def = getCardDef(inst.cardId, inst.tokenDef);
-        const delay = animStep * 210;
+        const delay = animStep * 320;
         animStep += 1;
         window.setTimeout(() => {
           vfxRef.current?.playCardAbility(i, def);
-          triggerComicBurst(i, def);
           triggerCutIn(def, 'ai');
         }, delay);
       });

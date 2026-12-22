@@ -9,30 +9,18 @@ import {
   resolveCharacterWeapon,
 } from './weapons3d';
 
-export type AbilityVfxKind =
-  | 'slash'
-  | 'shield'
-  | 'vortex'
-  | 'cyber'
-  | 'siphon'
-  | 'fury'
-  | 'leader'
-  | 'mutagen'
-  | 'shuriken'
-  | 'slam';
-
 export interface BattleVfxHandle {
-  /** Plays the signature 3D animation tailored to a specific TMNT card's ability & weapon! */
+  /** Silky, choreographed 3D weapon + GLSL energy ribbon + soft bokeh sparks for any card */
   playCardAbility: (locIndex: number, card: CardDef) => void;
-  /** 3D expanding GLSL shockwave ring + spark burst */
+  /** Soft 3D expanding GLSL glow ripple + floating bokeh embers */
   impact: (locIndex: number, colorHex?: string, intensity?: 'sm' | 'md' | 'lg') => void;
-  /** 3D vertical energy beam + sparks */
+  /** Smooth vertical GLSL light pillar */
   beam: (locIndex: number, colorHex?: string) => void;
-  /** Full-board 3D Mutagen Surge ("КАВАБАНГА!") */
+  /** Full-board emerald + gold Mutagen Surge ("КАВАБАНГА!") */
   kawabanga: () => void;
   /** District reveal 3D portal ring */
   revealDistrict: (locIndex: number, colorHex?: string) => void;
-  /** Victory 3D fireworks */
+  /** Victory 3D golden + emerald aurora fireworks */
   victory: () => void;
 }
 
@@ -43,7 +31,17 @@ interface ActiveAnim {
   dispose: () => void;
 }
 
-const SHOCKWAVE_VERT = `
+// Smooth cubic/quintic easing helpers for AAA-feel motion
+const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+const easeOutQuint = (t: number) => 1 - Math.pow(1 - t, 5);
+const smoothFade = (p: number, fadeInEnd = 0.18, fadeOutStart = 0.68) => {
+  if (p < fadeInEnd) return easeOutCubic(p / fadeInEnd);
+  if (p > fadeOutStart) return Math.max(0, 1 - easeOutCubic((p - fadeOutStart) / (1 - fadeOutStart)));
+  return 1;
+};
+
+// 1. Progressive GLSL Energy Ribbon Shader (draws a silky luminous trail along a 3D Bezier tube!)
+const RIBBON_VERT = `
   varying vec2 vUv;
   void main() {
     vUv = uv;
@@ -51,23 +49,59 @@ const SHOCKWAVE_VERT = `
   }
 `;
 
-const SHOCKWAVE_FRAG = `
+const RIBBON_FRAG = `
+  uniform vec3 uColor;
+  uniform float uProgress;
+  varying vec2 vUv;
+
+  void main() {
+    // Head sweeps smoothly from 0.0 -> 1.45 while tail follows gracefully behind
+    float head = uProgress * 1.45;
+    float tail = max(0.0, head - 0.65);
+
+    float inTrail = smoothstep(tail, tail + 0.22, vUv.x) * (1.0 - smoothstep(head - 0.08, head, vUv.x));
+    // Soft tapered core across tube width
+    float tubeCore = sin(vUv.y * 3.14159265);
+    tubeCore = pow(clamp(tubeCore, 0.0, 1.0), 1.35);
+
+    // Bright white-hot leading tip fading into rich faction color
+    float hotTip = smoothstep(head - 0.22, head - 0.04, vUv.x) * (1.0 - smoothstep(head - 0.04, head, vUv.x));
+    float overallFade = 1.0 - smoothstep(0.72, 1.0, uProgress);
+
+    vec3 col = uColor * 1.55 + vec3(1.0) * (hotTip * 1.35 + pow(tubeCore, 3.0) * 0.55);
+    float alpha = clamp(inTrail * tubeCore * overallFade * 0.95, 0.0, 1.0);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+// 2. Soft Luminous Shockwave Ring Shader (zero jagged edges, smooth bloom falloff)
+const RIPPLE_VERT = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const RIPPLE_FRAG = `
   uniform vec3 uColor;
   uniform float uProgress;
   varying vec2 vUv;
 
   void main() {
     float dist = length(vUv - vec2(0.5)) * 2.0;
-    float ring = smoothstep(0.62, 0.86, dist) * (1.0 - smoothstep(0.88, 1.0, dist));
-    float core = smoothstep(0.76, 0.86, dist) * (1.0 - smoothstep(0.86, 0.94, dist));
-    float fade = pow(1.0 - uProgress, 1.35);
-    vec3 col = uColor * ring * 1.65 + vec3(1.0) * core * 1.1;
-    float alpha = clamp((ring * 0.9 + core * 0.8) * fade, 0.0, 1.0);
+    float ring = exp(-pow((dist - 0.78) * 7.5, 2.0));
+    float softHalo = exp(-pow((dist - 0.72) * 3.2, 2.0)) * 0.42;
+    float fade = sin(clamp(uProgress, 0.0, 1.0) * 3.14159265);
+    fade = pow(fade, 0.75) * (1.0 - smoothstep(0.65, 1.0, uProgress));
+    vec3 col = uColor * (ring * 1.4 + softHalo) + vec3(1.0) * pow(ring, 3.0) * 0.85;
+    float alpha = clamp((ring * 0.85 + softHalo * 0.6) * fade, 0.0, 1.0);
     gl_FragColor = vec4(col, alpha);
   }
 `;
 
-const BEAM_VERT = `
+// 3. Silky Vertical Light Pillar Shader
+const PILLAR_VERT = `
   varying vec2 vUv;
   void main() {
     vUv = uv;
@@ -75,7 +109,7 @@ const BEAM_VERT = `
   }
 `;
 
-const BEAM_FRAG = `
+const PILLAR_FRAG = `
   uniform vec3 uColor;
   uniform float uTime;
   uniform float uProgress;
@@ -83,25 +117,26 @@ const BEAM_FRAG = `
 
   void main() {
     float edge = 1.0 - abs(vUv.x - 0.5) * 2.0;
-    float core = pow(clamp(edge, 0.0, 1.0), 2.2);
-    float wave = 0.65 + 0.35 * sin(vUv.y * 22.0 - uTime * 28.0);
-    float fade = sin(uProgress * 3.14159265);
-    vec3 col = uColor * core * wave * 1.9 + vec3(1.0) * pow(core, 5.0) * 1.2;
-    float alpha = clamp(core * wave * fade * 0.95, 0.0, 1.0);
+    float core = pow(clamp(edge, 0.0, 1.0), 2.4);
+    float vFade = sin(vUv.y * 3.14159265);
+    float shimmer = 0.8 + 0.2 * sin(vUv.y * 14.0 - uTime * 16.0);
+    float fade = sin(clamp(uProgress, 0.0, 1.0) * 3.14159265);
+    vec3 col = uColor * core * shimmer * 1.45 + vec3(1.0) * pow(core, 5.0) * 0.85;
+    float alpha = clamp(core * vFade * fade * 0.72, 0.0, 1.0);
     gl_FragColor = vec4(col, alpha);
   }
 `;
 
-function createSparkTexture(): THREE.CanvasTexture {
-  const size = 64;
+function createSoftGlowTexture(): THREE.CanvasTexture {
+  const size = 128;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
   const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
   grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.28, 'rgba(255,255,255,0.85)');
-  grad.addColorStop(0.65, 'rgba(255,255,255,0.22)');
+  grad.addColorStop(0.22, 'rgba(255,255,255,0.75)');
+  grad.addColorStop(0.55, 'rgba(255,255,255,0.18)');
   grad.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
@@ -110,76 +145,142 @@ function createSparkTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Maps every Faction to its signature 3D WebGL play animation & color */
-export function resolveCardVfxProfile(card: CardDef): { kind: AbilityVfxKind; color: string } {
-  if (card.isSkill || card.faction === 'Бонус') {
-    return { kind: 'shuriken', color: '#facc15' };
-  }
-  switch (card.faction) {
-    case 'Герой':
-      return { kind: 'slash', color: '#22c55e' };
-    case 'Злодей':
-      return { kind: 'fury', color: '#ef4444' };
-    case 'Существо':
-      return { kind: 'siphon', color: '#14b8a6' };
-    case 'Робот':
-      return { kind: 'cyber', color: '#0ea5e9' };
-    case 'Пурпурные драконы':
-      return { kind: 'vortex', color: '#a855f7' };
-    default:
-      return { kind: 'slam', color: '#4ade80' };
-  }
+/** Enables smooth alpha fading on all meshes inside a 3D weapon group */
+function prepareGroupForFade(group: THREE.Group): THREE.Material[] {
+  const mats: THREE.Material[] = [];
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      const list = Array.isArray(obj.material) ? obj.material : [obj.material];
+      list.forEach((m) => {
+        m.transparent = true;
+        m.opacity = 0;
+        mats.push(m);
+      });
+    }
+  });
+  return mats;
 }
 
 export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
-  const sparkTexRef = useRef<THREE.CanvasTexture | null>(null);
+  const glowTexRef = useRef<THREE.CanvasTexture | null>(null);
   const animsRef = useRef<ActiveAnim[]>([]);
 
   const locToWorld = (locIndex: number): [number, number] => {
-    if (locIndex === 0) return [-2.15, 0.2];
-    if (locIndex === 1) return [0.0, 0.2];
-    if (locIndex === 2) return [2.15, 0.2];
+    if (locIndex === 0) return [-2.15, 0.22];
+    if (locIndex === 1) return [0.0, 0.22];
+    if (locIndex === 2) return [2.15, 0.22];
     return [0.0, 0.15];
   };
 
-  // 1. GLSL Shockwave Ring
-  const spawnShockwave = (
-    x: number,
-    y: number,
+  // Soft Bloom Sprite Flash behind every effect (gives genuine HDR glow feel!)
+  const spawnSoftHalo = (x: number, y: number, colorHex: string, maxScale = 2.6, duration = 0.95) => {
+    const scene = sceneRef.current;
+    const tex = glowTexRef.current;
+    if (!scene || !tex) return;
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      color: new THREE.Color(colorHex),
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(x, y, 0.2);
+    scene.add(sprite);
+
+    animsRef.current.push({
+      age: 0,
+      duration,
+      update: (p) => {
+        const sc = 0.6 + easeOutCubic(p) * maxScale;
+        sprite.scale.set(sc, sc, 1);
+        mat.opacity = smoothFade(p, 0.2, 0.45) * 0.52;
+      },
+      dispose: () => {
+        scene.remove(sprite);
+        mat.dispose();
+      },
+    });
+  };
+
+  // Smooth GLSL Bezier Energy Ribbon Arc
+  const spawnEnergyRibbon = (
+    points: THREE.Vector3[],
     colorHex: string,
-    maxScale = 2.4,
-    duration = 0.58,
-    tiltX = 0.35
+    radius = 0.085,
+    duration = 0.85
   ) => {
     const scene = sceneRef.current;
     if (!scene) return;
-    const geo = new THREE.PlaneGeometry(1.4, 1.4);
+    const curve = new THREE.CatmullRomCurve3(points);
+    const geo = new THREE.TubeGeometry(curve, 36, radius, 8, false);
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uColor: { value: new THREE.Color(colorHex) },
         uProgress: { value: 0 },
       },
-      vertexShader: SHOCKWAVE_VERT,
-      fragmentShader: SHOCKWAVE_FRAG,
+      vertexShader: RIBBON_VERT,
+      fragmentShader: RIBBON_FRAG,
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, y, 0.45);
-    mesh.rotation.x = tiltX;
-    mesh.scale.setScalar(0.15);
     scene.add(mesh);
 
     animsRef.current.push({
       age: 0,
       duration,
       update: (p) => {
-        const eased = 1 - Math.pow(1 - p, 2.4);
-        mesh.scale.setScalar(0.15 + eased * maxScale);
+        mat.uniforms.uProgress.value = easeOutCubic(p);
+      },
+      dispose: () => {
+        scene.remove(mesh);
+        geo.dispose();
+        mat.dispose();
+      },
+    });
+  };
+
+  // Smooth Luminous Ripple Ring
+  const spawnRipple = (
+    x: number,
+    y: number,
+    colorHex: string,
+    maxScale = 2.4,
+    duration = 0.85,
+    tiltX = 0.4
+  ) => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const geo = new THREE.PlaneGeometry(1.5, 1.5);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(colorHex) },
+        uProgress: { value: 0 },
+      },
+      vertexShader: RIPPLE_VERT,
+      fragmentShader: RIPPLE_FRAG,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, 0.35);
+    mesh.rotation.x = tiltX;
+    scene.add(mesh);
+
+    animsRef.current.push({
+      age: 0,
+      duration,
+      update: (p) => {
+        const eased = easeOutQuint(p);
+        mesh.scale.setScalar(0.25 + eased * maxScale);
         mat.uniforms.uProgress.value = p;
       },
       dispose: () => {
@@ -190,19 +291,19 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
     });
   };
 
-  // 2. GLSL Energy Beam Cylinder
-  const spawnBeam = (x: number, y: number, colorHex: string, duration = 0.55) => {
+  // Silky Vertical Light Pillar
+  const spawnPillar = (x: number, y: number, colorHex: string, duration = 0.85) => {
     const scene = sceneRef.current;
     if (!scene) return;
-    const geo = new THREE.CylinderGeometry(0.24, 0.34, 4.8, 16, 1, true);
+    const geo = new THREE.CylinderGeometry(0.22, 0.32, 4.4, 20, 1, true);
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uColor: { value: new THREE.Color(colorHex) },
         uTime: { value: 0 },
         uProgress: { value: 0 },
       },
-      vertexShader: BEAM_VERT,
-      fragmentShader: BEAM_FRAG,
+      vertexShader: PILLAR_VERT,
+      fragmentShader: PILLAR_FRAG,
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -218,7 +319,7 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
       update: (p, dt, elapsed) => {
         mat.uniforms.uTime.value = elapsed;
         mat.uniforms.uProgress.value = p;
-        mesh.rotation.y += dt * 4.5;
+        mesh.rotation.y += dt * 2.2;
       },
       dispose: () => {
         scene.remove(mesh);
@@ -228,34 +329,32 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
     });
   };
 
-  // 3. 3D Spark Particle Burst
-  const spawnBurst = (
+  // Graceful Floating Bokeh Embers (smooth upward drift + gentle drag)
+  const spawnBokehEmbers = (
     x: number,
     y: number,
     colorHex: string,
-    count = 42,
-    speed = 3.2,
-    duration = 0.82,
-    gravity = 2.6,
+    count = 26,
+    spread = 2.0,
+    duration = 1.15,
     size = 0.24
   ) => {
     const scene = sceneRef.current;
-    const tex = sparkTexRef.current;
+    const tex = glowTexRef.current;
     if (!scene || !tex) return;
 
     const positions = new Float32Array(count * 3);
     const velocities = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      positions[i * 3] = x + (Math.random() - 0.5) * 0.22;
-      positions[i * 3 + 1] = y + (Math.random() - 0.5) * 0.22;
+      positions[i * 3] = x + (Math.random() - 0.5) * 0.35;
+      positions[i * 3 + 1] = y + (Math.random() - 0.5) * 0.35;
       positions[i * 3 + 2] = 0.55 + (Math.random() - 0.5) * 0.3;
 
-      const theta = Math.random() * Math.PI * 2;
-      const phi = (Math.random() - 0.25) * Math.PI * 0.7;
-      const spd = speed * (0.45 + Math.random() * 0.85);
-      velocities[i * 3] = Math.cos(theta) * Math.cos(phi) * spd;
-      velocities[i * 3 + 1] = Math.sin(theta) * Math.cos(phi) * spd + 0.55;
-      velocities[i * 3 + 2] = Math.sin(phi) * spd * 0.9;
+      const angle = Math.random() * Math.PI * 2;
+      const spd = spread * (0.35 + Math.random() * 0.75);
+      velocities[i * 3] = Math.cos(angle) * spd;
+      velocities[i * 3 + 1] = Math.sin(angle) * spd + 0.55;
+      velocities[i * 3 + 2] = (Math.random() - 0.3) * 1.1;
     }
 
     const geo = new THREE.BufferGeometry();
@@ -265,7 +364,7 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
       map: tex,
       size,
       transparent: true,
-      opacity: 1,
+      opacity: 0,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -279,15 +378,15 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
         const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
         const arr = posAttr.array as Float32Array;
         for (let j = 0; j < count; j++) {
-          velocities[j * 3 + 1] -= gravity * dt;
-          velocities[j * 3] *= 0.975;
-          velocities[j * 3 + 2] *= 0.975;
+          velocities[j * 3] *= 0.94;
+          velocities[j * 3 + 1] = velocities[j * 3 + 1] * 0.95 + 0.18 * dt;
+          velocities[j * 3 + 2] *= 0.94;
           arr[j * 3] += velocities[j * 3] * dt;
           arr[j * 3 + 1] += velocities[j * 3 + 1] * dt;
           arr[j * 3 + 2] += velocities[j * 3 + 2] * dt;
         }
         posAttr.needsUpdate = true;
-        mat.opacity = Math.max(0, 1 - Math.pow(p, 1.5));
+        mat.opacity = smoothFade(p, 0.12, 0.45) * 0.92;
       },
       dispose: () => {
         scene.remove(points);
@@ -297,363 +396,8 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
     });
   };
 
-  // 4. 3D Crossed Katana / Sai X-Slash Arcs (Execute, Ambush, Duel, Katana Skills)
-  const spawnSlash3D = (x: number, y: number, colorHex: string) => {
-    const scene = sceneRef.current;
-    if (!scene) return;
-    const group = new THREE.Group();
-    group.position.set(x, y, 0.75);
-
-    const mat1 = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(colorHex),
-      transparent: true,
-      opacity: 1,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const matCore = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-
-    const arcGeo1 = new THREE.TorusGeometry(0.95, 0.085, 8, 28, Math.PI * 0.95);
-    const arcGeo2 = new THREE.TorusGeometry(0.95, 0.032, 8, 28, Math.PI * 0.95);
-
-    const slashA = new THREE.Group();
-    slashA.add(new THREE.Mesh(arcGeo1, mat1), new THREE.Mesh(arcGeo2, matCore));
-    slashA.rotation.set(0.35, 0.25, -Math.PI * 0.75);
-
-    const slashB = new THREE.Group();
-    slashB.add(new THREE.Mesh(arcGeo1, mat1), new THREE.Mesh(arcGeo2, matCore));
-    slashB.rotation.set(-0.35, -0.25, Math.PI * 0.25);
-
-    group.add(slashA, slashB);
-    scene.add(group);
-
-    spawnBurst(x, y, colorHex, 36, 4.2, 0.65, 1.6, 0.22);
-
-    animsRef.current.push({
-      age: 0,
-      duration: 0.52,
-      update: (p) => {
-        const sweep = 1 - Math.pow(1 - p, 3);
-        slashA.rotation.z = -Math.PI * 0.95 + sweep * Math.PI * 1.15;
-        slashB.rotation.z = Math.PI * 0.45 - sweep * Math.PI * 1.15;
-        const sc = 0.65 + sweep * 0.85;
-        group.scale.setScalar(sc);
-        const fade = p < 0.2 ? p / 0.2 : Math.max(0, 1 - (p - 0.2) / 0.8);
-        mat1.opacity = fade;
-        matCore.opacity = fade * 0.95;
-      },
-      dispose: () => {
-        scene.remove(group);
-        arcGeo1.dispose();
-        arcGeo2.dispose();
-        mat1.dispose();
-        matCore.dispose();
-      },
-    });
-  };
-
-  // 5. 3D Rotating Energy Shield Dome (Armor, Ongoing)
-  const spawnShield3D = (x: number, y: number, colorHex: string) => {
-    const scene = sceneRef.current;
-    if (!scene) return;
-    const geo = new THREE.IcosahedronGeometry(0.95, 1);
-    const wireMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(colorHex),
-      wireframe: true,
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const innerMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(colorHex),
-      transparent: true,
-      opacity: 0.22,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const group = new THREE.Group();
-    group.position.set(x, y, 0.6);
-    group.add(new THREE.Mesh(geo, wireMat), new THREE.Mesh(geo, innerMat));
-    scene.add(group);
-
-    spawnShockwave(x, y, colorHex, 2.0, 0.62, 0.15);
-
-    animsRef.current.push({
-      age: 0,
-      duration: 0.85,
-      update: (p, dt) => {
-        group.rotation.y += dt * 2.8;
-        group.rotation.x += dt * 1.4;
-        const sc = p < 0.25 ? 0.3 + (p / 0.25) * 0.85 : 1.15 + (p - 0.25) * 0.25;
-        group.scale.setScalar(sc);
-        const fade = p < 0.2 ? p / 0.2 : Math.max(0, 1 - (p - 0.2) / 0.8);
-        wireMat.opacity = fade * 0.95;
-        innerMat.opacity = fade * 0.24;
-      },
-      dispose: () => {
-        scene.remove(group);
-        geo.dispose();
-        wireMat.dispose();
-        innerMat.dispose();
-      },
-    });
-  };
-
-  // 6. 3D Dimensional Vortex Portal (Teleport, Summon)
-  const spawnVortex3D = (x: number, y: number, colorHex: string) => {
-    const scene = sceneRef.current;
-    if (!scene) return;
-    const group = new THREE.Group();
-    group.position.set(x, y, 0.65);
-
-    const g1 = new THREE.TorusGeometry(0.85, 0.06, 10, 32);
-    const g2 = new THREE.TorusGeometry(0.55, 0.045, 10, 28);
-    const m1 = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(colorHex),
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const m2 = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-
-    const r1 = new THREE.Mesh(g1, m1);
-    const r2 = new THREE.Mesh(g2, m2);
-    group.add(r1, r2);
-    scene.add(group);
-
-    spawnBurst(x, y, colorHex, 44, 3.4, 0.78, 0.4, 0.22);
-
-    animsRef.current.push({
-      age: 0,
-      duration: 0.78,
-      update: (p, dt) => {
-        r1.rotation.x += dt * 6.5;
-        r1.rotation.y += dt * 4.5;
-        r2.rotation.x -= dt * 8.0;
-        r2.rotation.z += dt * 5.2;
-        const sc = Math.sin(p * Math.PI) * 1.35;
-        group.scale.setScalar(Math.max(0.05, sc));
-        const fade = Math.sin(p * Math.PI);
-        m1.opacity = fade * 0.95;
-        m2.opacity = fade * 0.85;
-      },
-      dispose: () => {
-        scene.remove(group);
-        g1.dispose();
-        g2.dispose();
-        m1.dispose();
-        m2.dispose();
-      },
-    });
-  };
-
-  // 7. 3D Cyber Hack Lightning + Wireframe Data Cubes (Hack, Robot, Cyber)
-  const spawnCyber3D = (x: number, y: number, colorHex: string) => {
-    const scene = sceneRef.current;
-    if (!scene) return;
-    const group = new THREE.Group();
-    group.position.set(x, y, 0.65);
-
-    const lineMat = new THREE.LineBasicMaterial({
-      color: new THREE.Color(colorHex),
-      transparent: true,
-      opacity: 1,
-      blending: THREE.AdditiveBlending,
-    });
-    const cubeGeo = new THREE.BoxGeometry(0.28, 0.28, 0.28);
-    const cubeMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(colorHex),
-      wireframe: true,
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-    });
-
-    const disposables: THREE.BufferGeometry[] = [cubeGeo];
-    const cubes: THREE.Mesh[] = [];
-
-    // 3 jagged vertical 3D lightning bolts
-    for (let b = 0; b < 3; b++) {
-      const pts: THREE.Vector3[] = [];
-      const bx = (b - 1) * 0.42;
-      for (let s = 0; s <= 7; s++) {
-        pts.push(
-          new THREE.Vector3(
-            bx + (Math.random() - 0.5) * 0.34,
-            -1.45 + (s / 7) * 2.9,
-            (Math.random() - 0.5) * 0.4
-          )
-        );
-      }
-      const lGeo = new THREE.BufferGeometry().setFromPoints(pts);
-      disposables.push(lGeo);
-      group.add(new THREE.Line(lGeo, lineMat));
-    }
-
-    // 6 orbiting cyber data cubes
-    for (let c = 0; c < 6; c++) {
-      const mesh = new THREE.Mesh(cubeGeo, cubeMat);
-      const ang = (c / 6) * Math.PI * 2;
-      mesh.position.set(Math.cos(ang) * 0.85, (Math.random() - 0.5) * 1.4, Math.sin(ang) * 0.6);
-      cubes.push(mesh);
-      group.add(mesh);
-    }
-
-    scene.add(group);
-    spawnBeam(x, y, colorHex, 0.48);
-
-    animsRef.current.push({
-      age: 0,
-      duration: 0.72,
-      update: (p, dt) => {
-        group.rotation.y += dt * 3.2;
-        cubes.forEach((cb, i) => {
-          cb.rotation.x += dt * (4 + i);
-          cb.rotation.z += dt * 3.5;
-        });
-        const flicker = p < 0.7 ? 0.7 + Math.random() * 0.3 : Math.max(0, 1 - (p - 0.7) / 0.3);
-        lineMat.opacity = flicker;
-        cubeMat.opacity = Math.max(0, 1 - p);
-      },
-      dispose: () => {
-        scene.remove(group);
-        disposables.forEach((g) => g.dispose());
-        lineMat.dispose();
-        cubeMat.dispose();
-      },
-    });
-  };
-
-  // 8. 3D Spinning Ninja Shuriken Flying In & Exploding (Skills, OnReveal)
-  const spawnShuriken3D = (x: number, y: number, colorHex: string) => {
-    const scene = sceneRef.current;
-    if (!scene) return;
-
-    // 4-point star shuriken shape extruded in 3D
-    const shape = new THREE.Shape();
-    const outer = 0.68;
-    const inner = 0.2;
-    for (let i = 0; i < 8; i++) {
-      const r = i % 2 === 0 ? outer : inner;
-      const a = (i / 8) * Math.PI * 2;
-      if (i === 0) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-      else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-    }
-    shape.closePath();
-
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: false });
-    geo.center();
-
-    const mat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(colorHex),
-      transparent: true,
-      opacity: 1,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, y - 1.6, 3.2);
-    mesh.rotation.x = 0.55;
-    scene.add(mesh);
-
-    let burstFired = false;
-    animsRef.current.push({
-      age: 0,
-      duration: 0.68,
-      update: (p, dt) => {
-        mesh.rotation.z -= dt * 22;
-        if (p < 0.45) {
-          const t = p / 0.45;
-          const ease = 1 - Math.pow(1 - t, 2);
-          mesh.position.set(x, y - 1.6 * (1 - ease), 3.2 * (1 - ease) + 0.65);
-          mesh.scale.setScalar(0.8 + ease * 0.45);
-        } else {
-          if (!burstFired) {
-            burstFired = true;
-            spawnShockwave(x, y, colorHex, 2.3, 0.52, 0.3);
-            spawnBurst(x, y, colorHex, 44, 3.8, 0.72, 2.0, 0.22);
-          }
-          const t = (p - 0.45) / 0.55;
-          mesh.scale.setScalar(1.25 + t * 0.7);
-          mat.opacity = Math.max(0, 1 - t);
-        }
-      },
-      dispose: () => {
-        scene.remove(mesh);
-        geo.dispose();
-        mat.dispose();
-      },
-    });
-  };
-
-  // 9. 3D Helix Energy Orbs (Siphon, Meditation / EndOfTurn)
-  const spawnHelix3D = (x: number, y: number, colorHex: string) => {
-    const scene = sceneRef.current;
-    if (!scene) return;
-    const group = new THREE.Group();
-    group.position.set(x, y, 0.65);
-
-    const orbGeo = new THREE.SphereGeometry(0.13, 12, 12);
-    const orbMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(colorHex),
-      transparent: true,
-      opacity: 0.95,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const orbs: THREE.Mesh[] = [];
-    for (let i = 0; i < 6; i++) {
-      const m = new THREE.Mesh(orbGeo, orbMat);
-      orbs.push(m);
-      group.add(m);
-    }
-    scene.add(group);
-    spawnShockwave(x, y, colorHex, 1.9, 0.68, 0.45);
-
-    animsRef.current.push({
-      age: 0,
-      duration: 0.85,
-      update: (p) => {
-        orbs.forEach((orb, i) => {
-          const angle = p * Math.PI * 4.5 + (i / 6) * Math.PI * 2;
-          const radius = 0.8 * (1 - p * 0.55);
-          orb.position.set(
-            Math.cos(angle) * radius,
-            -1.0 + p * 2.2 + (i % 2) * 0.25,
-            Math.sin(angle) * radius
-          );
-          orb.scale.setScalar(1.1 - p * 0.5);
-        });
-        orbMat.opacity = Math.sin(p * Math.PI);
-      },
-      dispose: () => {
-        scene.remove(group);
-        orbGeo.dispose();
-        orbMat.dispose();
-      },
-    });
-  };
-
-  // 10. Real 3D Character Weapon / Prop Flight & Impact Choreography!
-  const spawnCharacterWeapon3D = (
+  // Cohesive, Silky 3D Character Weapon + Matching GLSL Bezier Ribbon!
+  const spawnSilkyCharacterShow = (
     x: number,
     y: number,
     weapon: CharacterWeaponKind,
@@ -662,76 +406,142 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
   ) => {
     const scene = sceneRef.current;
     if (!scene) return;
-    if (weapon === 'shuriken') {
-      spawnShuriken3D(x, y, colorHex);
-      return;
-    }
 
     const meshGroup = createWeaponMesh3D(weapon, colorHex);
-    const baseScale = 0.85 + tier * 0.12;
-    meshGroup.position.set(x, y, 2.8);
+    const mats = prepareGroupForFade(meshGroup);
+    const baseScale = 0.88 + tier * 0.08;
     meshGroup.scale.setScalar(baseScale);
     scene.add(meshGroup);
 
-    let impactFired = false;
-    const duration = 0.92;
+    // 1. Soft HDR-like Halo + Gentle Bokeh Embers
+    spawnSoftHalo(x, y, colorHex, 2.5 + tier * 0.35, 1.05);
+    spawnRipple(x, y, colorHex, 2.0 + tier * 0.28, 0.95, 0.42);
+    spawnBokehEmbers(x, y, colorHex, 20 + tier * 6, 1.85, 1.15, 0.25);
 
+    // 2. Signature GLSL Bezier Ribbon Arc tailored to the character's weapon!
+    if (weapon === 'katana') {
+      // Sweeping curved Katana arc
+      spawnEnergyRibbon(
+        [
+          new THREE.Vector3(x - 1.35, y + 0.95, 0.85),
+          new THREE.Vector3(x - 0.25, y + 0.45, 1.25),
+          new THREE.Vector3(x + 0.55, y - 0.2, 1.1),
+          new THREE.Vector3(x + 1.35, y - 0.95, 0.7),
+        ],
+        colorHex,
+        0.1,
+        0.82
+      );
+      if (tier >= 3) {
+        spawnEnergyRibbon(
+          [
+            new THREE.Vector3(x + 1.25, y + 0.85, 0.85),
+            new THREE.Vector3(x + 0.15, y + 0.25, 1.2),
+            new THREE.Vector3(x - 1.25, y - 0.85, 0.75),
+          ],
+          '#fde047',
+          0.075,
+          0.9
+        );
+      }
+    } else if (weapon === 'shredder_claws') {
+      // 3 parallel razor-sharp Shredder claw ribbons!
+      [-0.32, 0, 0.32].forEach((offset) => {
+        spawnEnergyRibbon(
+          [
+            new THREE.Vector3(x - 1.2 + offset, y + 0.95, 0.9),
+            new THREE.Vector3(x + offset * 0.6, y + 0.1, 1.2),
+            new THREE.Vector3(x + 1.2 + offset, y - 0.95, 0.8),
+          ],
+          '#ef4444',
+          0.065,
+          0.85
+        );
+      });
+    } else if (weapon === 'sai' || weapon === 'kunai') {
+      // Crisp crossed crimson X-ribbons
+      spawnEnergyRibbon(
+        [
+          new THREE.Vector3(x - 1.1, y + 0.85, 0.9),
+          new THREE.Vector3(x, y, 1.2),
+          new THREE.Vector3(x + 1.1, y - 0.85, 0.8),
+        ],
+        colorHex,
+        0.075,
+        0.78
+      );
+      spawnEnergyRibbon(
+        [
+          new THREE.Vector3(x + 1.1, y + 0.85, 0.9),
+          new THREE.Vector3(x, y, 1.2),
+          new THREE.Vector3(x - 1.1, y - 0.85, 0.8),
+        ],
+        colorHex,
+        0.075,
+        0.78
+      );
+    } else if (weapon === 'bo_staff' || weapon === 'nunchaku' || weapon === 'dragon_knuckles') {
+      // Smooth 3D orbital spin ring ribbon!
+      const ringPts: THREE.Vector3[] = [];
+      for (let i = 0; i <= 12; i++) {
+        const a = (i / 12) * Math.PI * 2.15;
+        ringPts.push(new THREE.Vector3(x + Math.cos(a) * 1.05, y + Math.sin(a) * 0.72, 0.95 + Math.sin(a) * 0.35));
+      }
+      spawnEnergyRibbon(ringPts, colorHex, 0.085, 0.92);
+    } else {
+      // Ascending spiral ribbon (Mutagen, Cyber Drone, Splinter, Pizza, Plasma, Shuriken)
+      const spiralPts: THREE.Vector3[] = [];
+      for (let i = 0; i <= 14; i++) {
+        const t = i / 14;
+        const a = t * Math.PI * 3.0;
+        const r = 0.95 * (1 - t * 0.45);
+        spiralPts.push(new THREE.Vector3(x + Math.cos(a) * r, y - 0.85 + t * 1.9, 0.85 + Math.sin(a) * r * 0.5));
+      }
+      spawnEnergyRibbon(spiralPts, colorHex, 0.08, 0.98);
+      if (tier >= 3) {
+        spawnPillar(x, y, colorHex, 0.95);
+      }
+    }
+
+    // 3. Silky Eased 3D Weapon Glide with True Alpha Fade-In & Fade-Out
+    const duration = 1.08;
     animsRef.current.push({
       age: 0,
       duration,
       update: (p, dt) => {
+        const alpha = smoothFade(p, 0.16, 0.62);
+        for (const m of mats) m.opacity = alpha;
+
+        const move = easeOutCubic(Math.min(1, p / 0.78));
         if (weapon === 'katana' || weapon === 'shredder_claws' || weapon === 'hockey_stick') {
-          // Dramatic diagonal 3D slash sweep across the district!
-          const t = Math.min(1, p / 0.55);
-          const ease = 1 - Math.pow(1 - t, 3);
+          // Graceful sweeping diagonal arc
           meshGroup.position.set(
-            x - 1.15 + ease * 2.15,
-            y + 1.05 - ease * 1.65,
-            2.6 - ease * 1.45
+            x - 0.95 + move * 1.85,
+            y + 0.75 - move * 1.25,
+            2.2 - move * 0.95
           );
-          meshGroup.rotation.set(0.35, -0.4 + ease * 0.8, 0.95 - ease * 2.55);
+          meshGroup.rotation.set(0.28, -0.35 + move * 0.7, 0.85 - move * 2.1);
         } else if (weapon === 'bo_staff' || weapon === 'nunchaku' || weapon === 'dragon_knuckles') {
-          // Rapid helicopter spin plunging straight into the district!
-          const t = Math.min(1, p / 0.5);
-          const ease = 1 - Math.pow(1 - t, 2);
-          meshGroup.position.set(x, y + 0.5 * (1 - ease), 3.4 - ease * 2.1);
-          meshGroup.rotation.z -= dt * 20;
-          meshGroup.rotation.x = 0.55;
-          meshGroup.rotation.y += dt * 7;
+          // Smooth decelerating 3D spin
+          const spinSpeed = 12 * (1 - p * 0.55);
+          meshGroup.position.set(x, y + 0.18 * (1 - move), 2.4 - move * 1.0);
+          meshGroup.rotation.z -= dt * spinSpeed;
+          meshGroup.rotation.x = 0.45;
+          meshGroup.rotation.y += dt * 3.5;
         } else if (weapon === 'sai' || weapon === 'kunai') {
-          // Thrown straight from camera into target!
-          const t = Math.min(1, p / 0.42);
-          const ease = 1 - Math.pow(1 - t, 2.5);
-          meshGroup.position.set(x, y - 0.9 * (1 - ease), 4.4 - ease * 3.1);
-          meshGroup.rotation.set(0.75 * (1 - ease) + 0.25, ease * Math.PI * 2, 0);
-        } else if (weapon === 'pizza' || weapon === 'mutagen_canister') {
-          // Playful 3D tumble into district!
-          const t = Math.min(1, p / 0.55);
-          const ease = 1 - Math.pow(1 - t, 2);
-          meshGroup.position.set(x, y + Math.sin(t * Math.PI) * 0.75, 3.2 - ease * 1.8);
-          meshGroup.rotation.x += dt * 9;
-          meshGroup.rotation.y += dt * 11;
-          meshGroup.rotation.z += dt * 6;
+          // Clean smooth flight forward into target
+          meshGroup.position.set(x, y - 0.45 * (1 - move), 3.4 - move * 2.0);
+          meshGroup.rotation.set(0.55 * (1 - move) + 0.18, move * Math.PI * 1.5, 0);
         } else {
-          // Hover & orbit (Cyber Drone, Splinter Staff, Plasma Blaster)
-          const t = Math.min(1, p / 0.5);
-          const ease = 1 - Math.pow(1 - t, 2);
-          meshGroup.position.set(x, y + 0.25, 3.2 - ease * 1.85);
-          meshGroup.rotation.y += dt * 8.5;
-          meshGroup.rotation.x = 0.28 * Math.sin(p * Math.PI * 2);
+          // Floating hover & gentle 3D showcase rotation (Pizza, Mutagen, Drone, Splinter, Plasma)
+          meshGroup.position.set(x, y + Math.sin(p * Math.PI) * 0.32, 2.35 - move * 0.9);
+          meshGroup.rotation.y += dt * 4.5;
+          meshGroup.rotation.x = 0.25 * Math.cos(p * Math.PI);
+          meshGroup.rotation.z = 0.15 * Math.sin(p * Math.PI * 2);
         }
 
-        if (p >= 0.42 && !impactFired) {
-          impactFired = true;
-          spawnShockwave(x, y, colorHex, 2.2 + tier * 0.25, 0.55, 0.3);
-          spawnBurst(x, y, colorHex, 36 + tier * 10, 3.6, 0.78, 2.0, 0.24);
-        }
-
-        // Smooth scale-out fade on the tail end
-        if (p > 0.7) {
-          const out = 1 - (p - 0.7) / 0.3;
-          meshGroup.scale.setScalar(Math.max(0.01, baseScale * out));
-        }
+        const scalePulse = baseScale * (0.78 + easeOutCubic(Math.min(1, p / 0.28)) * 0.28);
+        meshGroup.scale.setScalar(scalePulse);
       },
       dispose: () => {
         scene.remove(meshGroup);
@@ -743,118 +553,52 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
   useImperativeHandle(ref, () => ({
     playCardAbility(locIndex, card) {
       const [x, y] = locToWorld(locIndex);
-      const { kind, color } = resolveCardVfxProfile(card);
-      const { weapon, color: weaponColor } = resolveCharacterWeapon(card);
-      const tier = getRarityTier(card.rarity); // 1=О, 2=Р, 3=СР, 4=УР/СП
-      const scaleBoost = 0.85 + tier * 0.22;
-
-      // Always launch the character's bespoke 3D Weapon / Prop model!
-      spawnCharacterWeapon3D(x, y, weapon, weaponColor, tier);
-
-      switch (kind) {
-        // ГЕРОЙ — Emerald Katana X-Slash + Brotherhood Energy Aura
-        case 'slash':
-          spawnSlash3D(x, y, color);
-          spawnShockwave(x, y, color, 2.0 * scaleBoost, 0.56, 0.3);
-          if (tier >= 3) {
-            spawnBeam(x, y, tier === 4 ? '#facc15' : '#4ade80', 0.62);
-            spawnBurst(x, y, '#fde047', 42, 4.0, 0.85, 1.8, 0.26);
-          }
-          break;
-
-        // ЗЛОДЕЙ — Shredder Crimson Slash + Blazing Foot Clan Shockwaves
-        case 'fury':
-          spawnSlash3D(x, y, '#ef4444');
-          spawnShockwave(x, y, '#ef4444', 2.2 * scaleBoost, 0.6, 0.35);
-          spawnBurst(x, y, '#ef4444', 32 + tier * 12, 3.6 + tier * 0.4, 0.82, 1.8, 0.26);
-          if (tier >= 3) {
-            spawnShockwave(x, y, '#f97316', 1.8 * scaleBoost, 0.48, -0.25);
-            spawnBeam(x, y, '#dc2626', 0.58);
-          }
-          break;
-
-        // СУЩЕСТВО — Mutagen DNA Helix Orbs + Emerald/Teal Mutation Burst
-        case 'siphon':
-          spawnHelix3D(x, y, color);
-          spawnBurst(x, y, '#2dd4bf', 28 + tier * 10, 3.0 + tier * 0.35, 0.85, 1.2, 0.24);
-          if (tier >= 3) {
-            spawnBeam(x, y, '#14b8a6', 0.62);
-            spawnShockwave(x, y, '#4ade80', 2.6, 0.64, 0.2);
-          }
-          break;
-
-        // РОБОТ — Cyber Lightning Bolts + Holographic Data Cubes (+ 3D Shield at СР/УР)
-        case 'cyber':
-          spawnCyber3D(x, y, color);
-          if (tier >= 3) {
-            spawnShield3D(x, y, '#38bdf8');
-          }
-          break;
-
-        // ПУРПУРНЫЕ ДРАКОНЫ — Violet Dimensional Vortex Portal + Siphon Sparks
-        case 'vortex':
-          spawnVortex3D(x, y, color);
-          if (tier >= 3) {
-            spawnHelix3D(x, y, '#d946ef');
-            spawnShockwave(x, y, '#c084fc', 2.5, 0.62, 0.25);
-          }
-          break;
-
-        // БОНУС (ТАКТИЧЕСКИЙ ПРИЁМ) — Spinning 3D Golden Ninja Shuriken (+ Beam at СР/УР)
-        case 'shuriken':
-          spawnShuriken3D(x, y, color);
-          if (tier >= 3) {
-            spawnBeam(x, y, '#facc15', 0.6);
-          }
-          break;
-
-        default:
-          spawnShockwave(x, y, color, 2.2 * scaleBoost, 0.55, 0.4);
-          spawnBurst(x, y, color, 34, 3.2, 0.72, 2.8, 0.24);
-          break;
-      }
+      const { weapon, color } = resolveCharacterWeapon(card);
+      const tier = getRarityTier(card.rarity);
+      spawnSilkyCharacterShow(x, y, weapon, color, tier);
     },
 
     impact(locIndex, colorHex = '#4ade80', intensity = 'md') {
       const [x, y] = locToWorld(locIndex);
-      const scale = intensity === 'lg' ? 3.2 : intensity === 'md' ? 2.2 : 1.5;
-      const count = intensity === 'lg' ? 68 : intensity === 'md' ? 40 : 24;
-      spawnShockwave(x, y, colorHex, scale, 0.58, 0.38);
-      if (intensity === 'lg') {
-        spawnShockwave(x, y, '#ffffff', scale * 0.75, 0.42, -0.25);
-      }
-      spawnBurst(x, y, colorHex, count, intensity === 'lg' ? 4.4 : 3.0, 0.8, 2.5, 0.25);
+      const scale = intensity === 'lg' ? 2.8 : intensity === 'md' ? 2.1 : 1.5;
+      const count = intensity === 'lg' ? 38 : intensity === 'md' ? 24 : 16;
+      spawnSoftHalo(x, y, colorHex, scale * 1.15, 0.85);
+      spawnRipple(x, y, colorHex, scale, 0.82, 0.38);
+      spawnBokehEmbers(x, y, colorHex, count, intensity === 'lg' ? 2.8 : 1.9, 1.0, 0.24);
     },
 
     beam(locIndex, colorHex = '#38bdf8') {
       const [x, y] = locToWorld(locIndex);
-      spawnBeam(x, y, colorHex, 0.55);
-      spawnShockwave(x, y, colorHex, 2.4, 0.55, 0.55);
-      spawnBurst(x, y, colorHex, 48, 3.6, 0.78, 1.8, 0.22);
+      spawnPillar(x, y, colorHex, 0.85);
+      spawnSoftHalo(x, y, colorHex, 2.4, 0.9);
+      spawnRipple(x, y, colorHex, 2.2, 0.85, 0.5);
     },
 
     kawabanga() {
-      spawnShockwave(0, 0.1, '#22c55e', 6.4, 0.85, 0.15);
-      spawnShockwave(0, 0.1, '#facc15', 4.8, 0.65, -0.2);
-      spawnBurst(0, 0.1, '#4ade80', 95, 5.4, 1.1, 2.2, 0.3);
-      spawnBurst(0, 0.1, '#fde047', 45, 4.2, 0.95, 1.6, 0.24);
+      spawnSoftHalo(0, 0.1, '#22c55e', 6.2, 1.2);
+      spawnRipple(0, 0.1, '#4ade80', 5.8, 1.15, 0.18);
+      spawnRipple(0, 0.1, '#fde047', 4.4, 0.95, -0.18);
+      spawnBokehEmbers(0, 0.1, '#4ade80', 55, 3.6, 1.35, 0.3);
+      spawnBokehEmbers(0, 0.1, '#fde047', 30, 3.0, 1.25, 0.25);
     },
 
     revealDistrict(locIndex, colorHex = '#38bdf8') {
       const [x, y] = locToWorld(locIndex);
-      spawnShockwave(x, y + 0.15, colorHex, 2.5, 0.65, 0.2);
-      spawnBurst(x, y + 0.15, colorHex, 34, 2.5, 0.75, 1.0, 0.2);
+      spawnSoftHalo(x, y + 0.12, colorHex, 2.5, 0.95);
+      spawnRipple(x, y + 0.12, colorHex, 2.4, 0.9, 0.25);
+      spawnBokehEmbers(x, y + 0.12, colorHex, 22, 1.8, 1.0, 0.22);
     },
 
     victory() {
       const palette = ['#22c55e', '#facc15', '#38bdf8', '#c084fc'];
       palette.forEach((col, i) => {
         window.setTimeout(() => {
-          const rx = (Math.random() - 0.5) * 4.2;
-          const ry = (Math.random() - 0.2) * 2.4;
-          spawnShockwave(rx, ry, col, 3.4, 0.75, 0.2);
-          spawnBurst(rx, ry, col, 65, 4.6, 1.2, 2.4, 0.28);
-        }, i * 220);
+          const rx = (Math.random() - 0.5) * 3.8;
+          const ry = (Math.random() - 0.2) * 2.1;
+          spawnSoftHalo(rx, ry, col, 3.2, 1.1);
+          spawnRipple(rx, ry, col, 3.0, 1.0, 0.22);
+          spawnBokehEmbers(rx, ry, col, 42, 3.2, 1.35, 0.28);
+        }, i * 260);
       });
     },
   }));
@@ -866,14 +610,17 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
     const scene = new THREE.Scene();
     sceneRef.current = scene;
 
-    // 3D Studio Lighting so metallic katanas, sai, claws, canisters & pizza gleam in 3D!
-    scene.add(new THREE.AmbientLight(0xffffff, 1.35));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    // Soft studio 3-point lighting for silky metallic highlights
+    scene.add(new THREE.AmbientLight(0xffffff, 1.45));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.4);
     keyLight.position.set(4, 6, 8);
     scene.add(keyLight);
-    const rimLight = new THREE.PointLight(0x4ade80, 2.4, 20);
+    const rimLight = new THREE.PointLight(0x4ade80, 2.6, 22);
     rimLight.position.set(-4, -2, 6);
     scene.add(rimLight);
+    const coolFill = new THREE.PointLight(0x38bdf8, 1.8, 22);
+    coolFill.position.set(4, -3, 5);
+    scene.add(coolFill);
 
     const w = container.clientWidth || 660;
     const h = container.clientHeight || 660;
@@ -887,8 +634,8 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
     renderer.setClearColor(0x000000, 0);
     container.appendChild(renderer.domElement);
 
-    const sparkTex = createSparkTexture();
-    sparkTexRef.current = sparkTex;
+    const glowTex = createSoftGlowTexture();
+    glowTexRef.current = glowTex;
 
     const handleResize = () => {
       if (!container) return;
@@ -935,7 +682,7 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
       window.removeEventListener('resize', handleResize);
       animsRef.current.forEach((a) => a.dispose());
       animsRef.current = [];
-      sparkTex.dispose();
+      glowTex.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

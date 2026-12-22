@@ -7008,6 +7008,29 @@ body,
   color: #4ade80;
 }
 
+/* ==================== SILKY 3D CARD LANDING ON BOARD ==================== */
+.loc-cards-grid .tmnt-card {
+  animation: cardLand3D 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes cardLand3D {
+  0% {
+    opacity: 0;
+    transform: perspective(600px) translateY(-18px) rotateX(28deg) scale(1.26);
+    filter: brightness(1.45);
+  }
+  65% {
+    opacity: 1;
+    transform: perspective(600px) translateY(2px) rotateX(-4deg) scale(0.97);
+    filter: brightness(1.1);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(600px) translateY(0) rotateX(0deg) scale(1);
+    filter: brightness(1);
+  }
+}
+
 /* ==================== HOVER ABILITY TOOLTIP ==================== */
 .hover-tooltip {
   position: fixed;
