@@ -18,6 +18,8 @@ const MIME = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.mp3': 'audio/mpeg',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
   '.ico': 'image/x-icon',
 };
 

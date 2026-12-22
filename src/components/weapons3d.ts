@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { CardDef } from '../game/types';
 
 export type CharacterWeaponKind =
@@ -511,8 +512,99 @@ export function buildPlasmaBlaster3D(): THREE.Group {
   return g;
 }
 
-/** Builds the requested 3D weapon/prop mesh group */
+/** Maps each CharacterWeaponKind to its downloaded real artist-made .glb file in /models/ */
+export const WEAPON_GLB_URLS: Record<CharacterWeaponKind, string> = {
+  katana: '/models/katana.glb',
+  sai: '/models/sai.glb',
+  bo_staff: '/models/bo_staff.glb',
+  nunchaku: '/models/nunchaku.glb',
+  pizza: '/models/pizza.glb',
+  shredder_claws: '/models/claw.glb',
+  splinter_staff: '/models/bo_staff.glb',
+  hockey_stick: '/models/hockey.glb',
+  kunai: '/models/kunai.glb',
+  cyber_drone: '/models/drone.glb',
+  mutagen_canister: '/models/mutagen.glb',
+  dragon_knuckles: '/models/sword.glb',
+  plasma_blaster: '/models/blaster.glb',
+  shuriken: '/models/shuriken.glb',
+};
+
+const gltfCache = new Map<string, THREE.Group>();
+let preloadStarted = false;
+
+/** Normalizes any loaded GLB scene so it is centered at origin and fits cleanly in targetSize units */
+function normalizeGlbScene(raw: THREE.Object3D, targetSize = 2.15): THREE.Group {
+  const wrapper = new THREE.Group();
+  const box = new THREE.Box3().setFromObject(raw);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+
+  const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+  const scale = targetSize / maxDim;
+
+  raw.position.sub(center);
+  const inner = new THREE.Group();
+  inner.add(raw);
+  inner.scale.setScalar(scale);
+  wrapper.add(inner);
+  return wrapper;
+}
+
+/** Preloads all unique .glb 3D weapon models once into memory for instant 0ms playback in battle */
+export function preloadWeaponModels(): void {
+  if (preloadStarted || typeof window === 'undefined') return;
+  preloadStarted = true;
+  const loader = new GLTFLoader();
+  const uniqueUrls = Array.from(new Set(Object.values(WEAPON_GLB_URLS)));
+
+  uniqueUrls.forEach((url) => {
+    loader.load(
+      url,
+      (gltf) => {
+        const normalized = normalizeGlbScene(gltf.scene, 2.2);
+        gltfCache.set(url, normalized);
+      },
+      undefined,
+      () => {
+        // Silent fallback to procedural geometry if offline
+      }
+    );
+  });
+}
+
+/** Returns a fresh, independently fadeable clone of the real .glb 3D model (or procedural fallback) */
 export function createWeaponMesh3D(kind: CharacterWeaponKind, accentHex: string): THREE.Group {
+  const url = WEAPON_GLB_URLS[kind];
+  const cached = gltfCache.get(url);
+  if (cached) {
+    const clone = cached.clone(true);
+    const accentColor = new THREE.Color(accentHex);
+    // Clone materials per instance so each animation fades opacity independently!
+    clone.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.material) {
+        const cloneMat = (m: THREE.Material) => {
+          const cm = m.clone();
+          cm.transparent = true;
+          cm.opacity = 0;
+          if ('emissive' in cm && (cm as THREE.MeshStandardMaterial).emissive) {
+            const std = cm as THREE.MeshStandardMaterial;
+            std.emissive.lerp(accentColor, 0.18);
+            std.emissiveIntensity = Math.max(std.emissiveIntensity || 0, 0.25);
+          }
+          return cm;
+        };
+        obj.material = Array.isArray(obj.material)
+          ? obj.material.map(cloneMat)
+          : cloneMat(obj.material);
+      }
+    });
+    return clone;
+  }
+
+  // Fallback while .glb is still downloading on first frame
   switch (kind) {
     case 'katana':
       return buildKatana3D(accentHex);
@@ -546,14 +638,13 @@ export function createWeaponMesh3D(kind: CharacterWeaponKind, accentHex: string)
   }
 }
 
-/** Safely disposes all geometries and materials inside a Three.js Group */
+/** Safely disposes cloned materials (preserving shared cached GLB geometries!) */
 export function disposeGroup3D(group: THREE.Group): void {
   group.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
-      obj.geometry.dispose();
       if (Array.isArray(obj.material)) {
         obj.material.forEach((m) => m.dispose());
-      } else {
+      } else if (obj.material) {
         obj.material.dispose();
       }
     }

@@ -6,6 +6,7 @@ import {
   CharacterWeaponKind,
   createWeaponMesh3D,
   disposeGroup3D,
+  preloadWeaponModels,
   resolveCharacterWeapon,
 } from './weapons3d';
 
@@ -606,6 +607,9 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
+
+    // Preload all 13 real artist-made .glb 3D models into GPU memory!
+    preloadWeaponModels();
 
     const scene = new THREE.Scene();
     sceneRef.current = scene;
