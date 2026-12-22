@@ -640,17 +640,7 @@ body {
 }
 
 .tmnt-card.foil::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    125deg,
-    transparent 20%,
-    rgba(255, 255, 255, 0.16) 45%,
-    rgba(250, 204, 21, 0.12) 55%,
-    transparent 80%
-  );
-  pointer-events: none;
+  display: none;
 }
 
 .card-cost,

@@ -204,33 +204,7 @@ export const CardView: React.FC<CardViewProps> = ({
         </>
       )}
 
-      {/* Live 3D Prismatic Holographic Foil + Specular Glare following mouse */}
-      {tilt && (
-        <>
-          <div
-            className={`card-holo-prism ${
-              level >= 4 || card.rarity === 'УР' || card.rarity === 'СП'
-                ? 'prism-ultra'
-                : rarityStyle.foil || level >= 2
-                ? 'prism-foil'
-                : 'prism-subtle'
-            }`}
-            style={{
-              backgroundPosition: `${tilt.gx}% ${tilt.gy}%`,
-              ['--holo-angle' as string]: `${Math.round(115 + tilt.ry * 3.5)}deg`,
-            }}
-          />
-          <div
-            className="card-live-glare"
-            style={{
-              background: `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(255,255,255,0.48) 0%, rgba(125,211,252,0.18) 26%, transparent 62%)`,
-            }}
-          />
-        </>
-      )}
-
-      {/* Kirby-dots / Energy Embers ring for Level 4-5 upgraded cards */}
-      {level >= 4 && !locked && <div className="card-kirby-aura" aria-hidden="true" />}
+      {/* Clean card artwork without rainbow refraction or glare overlay */}
 
       {level > 1 && !locked && (
         <span
