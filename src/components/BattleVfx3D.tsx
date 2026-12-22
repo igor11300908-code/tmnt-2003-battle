@@ -2,6 +2,12 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react
 import * as THREE from 'three';
 import { getRarityTier } from '../game/factions';
 import { CardDef } from '../game/types';
+import {
+  CharacterWeaponKind,
+  createWeaponMesh3D,
+  disposeGroup3D,
+  resolveCharacterWeapon,
+} from './weapons3d';
 
 export type AbilityVfxKind =
   | 'slash'
@@ -646,12 +652,104 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
     });
   };
 
+  // 10. Real 3D Character Weapon / Prop Flight & Impact Choreography!
+  const spawnCharacterWeapon3D = (
+    x: number,
+    y: number,
+    weapon: CharacterWeaponKind,
+    colorHex: string,
+    tier: number
+  ) => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    if (weapon === 'shuriken') {
+      spawnShuriken3D(x, y, colorHex);
+      return;
+    }
+
+    const meshGroup = createWeaponMesh3D(weapon, colorHex);
+    const baseScale = 0.85 + tier * 0.12;
+    meshGroup.position.set(x, y, 2.8);
+    meshGroup.scale.setScalar(baseScale);
+    scene.add(meshGroup);
+
+    let impactFired = false;
+    const duration = 0.92;
+
+    animsRef.current.push({
+      age: 0,
+      duration,
+      update: (p, dt) => {
+        if (weapon === 'katana' || weapon === 'shredder_claws' || weapon === 'hockey_stick') {
+          // Dramatic diagonal 3D slash sweep across the district!
+          const t = Math.min(1, p / 0.55);
+          const ease = 1 - Math.pow(1 - t, 3);
+          meshGroup.position.set(
+            x - 1.15 + ease * 2.15,
+            y + 1.05 - ease * 1.65,
+            2.6 - ease * 1.45
+          );
+          meshGroup.rotation.set(0.35, -0.4 + ease * 0.8, 0.95 - ease * 2.55);
+        } else if (weapon === 'bo_staff' || weapon === 'nunchaku' || weapon === 'dragon_knuckles') {
+          // Rapid helicopter spin plunging straight into the district!
+          const t = Math.min(1, p / 0.5);
+          const ease = 1 - Math.pow(1 - t, 2);
+          meshGroup.position.set(x, y + 0.5 * (1 - ease), 3.4 - ease * 2.1);
+          meshGroup.rotation.z -= dt * 20;
+          meshGroup.rotation.x = 0.55;
+          meshGroup.rotation.y += dt * 7;
+        } else if (weapon === 'sai' || weapon === 'kunai') {
+          // Thrown straight from camera into target!
+          const t = Math.min(1, p / 0.42);
+          const ease = 1 - Math.pow(1 - t, 2.5);
+          meshGroup.position.set(x, y - 0.9 * (1 - ease), 4.4 - ease * 3.1);
+          meshGroup.rotation.set(0.75 * (1 - ease) + 0.25, ease * Math.PI * 2, 0);
+        } else if (weapon === 'pizza' || weapon === 'mutagen_canister') {
+          // Playful 3D tumble into district!
+          const t = Math.min(1, p / 0.55);
+          const ease = 1 - Math.pow(1 - t, 2);
+          meshGroup.position.set(x, y + Math.sin(t * Math.PI) * 0.75, 3.2 - ease * 1.8);
+          meshGroup.rotation.x += dt * 9;
+          meshGroup.rotation.y += dt * 11;
+          meshGroup.rotation.z += dt * 6;
+        } else {
+          // Hover & orbit (Cyber Drone, Splinter Staff, Plasma Blaster)
+          const t = Math.min(1, p / 0.5);
+          const ease = 1 - Math.pow(1 - t, 2);
+          meshGroup.position.set(x, y + 0.25, 3.2 - ease * 1.85);
+          meshGroup.rotation.y += dt * 8.5;
+          meshGroup.rotation.x = 0.28 * Math.sin(p * Math.PI * 2);
+        }
+
+        if (p >= 0.42 && !impactFired) {
+          impactFired = true;
+          spawnShockwave(x, y, colorHex, 2.2 + tier * 0.25, 0.55, 0.3);
+          spawnBurst(x, y, colorHex, 36 + tier * 10, 3.6, 0.78, 2.0, 0.24);
+        }
+
+        // Smooth scale-out fade on the tail end
+        if (p > 0.7) {
+          const out = 1 - (p - 0.7) / 0.3;
+          meshGroup.scale.setScalar(Math.max(0.01, baseScale * out));
+        }
+      },
+      dispose: () => {
+        scene.remove(meshGroup);
+        disposeGroup3D(meshGroup);
+      },
+    });
+  };
+
   useImperativeHandle(ref, () => ({
     playCardAbility(locIndex, card) {
       const [x, y] = locToWorld(locIndex);
       const { kind, color } = resolveCardVfxProfile(card);
+      const { weapon, color: weaponColor } = resolveCharacterWeapon(card);
       const tier = getRarityTier(card.rarity); // 1=О, 2=Р, 3=СР, 4=УР/СП
       const scaleBoost = 0.85 + tier * 0.22;
+
+      // Always launch the character's bespoke 3D Weapon / Prop model!
+      spawnCharacterWeapon3D(x, y, weapon, weaponColor, tier);
 
       switch (kind) {
         // ГЕРОЙ — Emerald Katana X-Slash + Brotherhood Energy Aura
@@ -767,6 +865,15 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
 
     const scene = new THREE.Scene();
     sceneRef.current = scene;
+
+    // 3D Studio Lighting so metallic katanas, sai, claws, canisters & pizza gleam in 3D!
+    scene.add(new THREE.AmbientLight(0xffffff, 1.35));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    keyLight.position.set(4, 6, 8);
+    scene.add(keyLight);
+    const rimLight = new THREE.PointLight(0x4ade80, 2.4, 20);
+    rimLight.position.set(-4, -2, 6);
+    scene.add(rimLight);
 
     const w = container.clientWidth || 660;
     const h = container.clientHeight || 660;
