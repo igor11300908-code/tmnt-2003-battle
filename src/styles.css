@@ -7292,6 +7292,56 @@ body,
   display: block;
 }
 
+/* ==================== GUARANTEED ZERO-OVERFLOW 2x2 DISTRICT FIT ==================== */
+.snap-pc-console .loc-banner {
+  height: 60px !important;
+  padding: 4px 6px !important;
+}
+
+.snap-pc-console .loc-cards-grid {
+  grid-template-columns: repeat(2, 44px) !important;
+  grid-auto-rows: 58px !important;
+  gap: 2px 4px !important;
+}
+
+.snap-pc-console .tmnt-card.size-xs,
+.snap-pc-console .board-card-facedown {
+  width: 44px !important;
+  height: 58px !important;
+  border-radius: 6px !important;
+}
+
+.snap-pc-console .tmnt-card.size-xs .card-cost,
+.snap-pc-console .tmnt-card.size-xs .card-power {
+  width: 15px !important;
+  height: 15px !important;
+  font-size: 9px !important;
+  bottom: 1.5px !important;
+}
+
+.snap-pc-console .tmnt-card.size-xs .card-spec-badge.skill-badge {
+  font-size: 7px !important;
+  padding: 1px 3px !important;
+  bottom: 1.5px !important;
+  right: 1.5px !important;
+}
+
+.snap-pc-console .loc-power-badge {
+  min-width: 38px !important;
+  padding: 0 8px !important;
+  font-size: 12px !important;
+  line-height: 18px !important;
+}
+
+.snap-pc-console .arena-bottom-stack .hand-tray.fanned-hand {
+  min-height: 96px !important;
+}
+
+.snap-pc-console .arena-bottom-stack .tmnt-card.size-sm {
+  width: 72px !important;
+  height: 94px !important;
+}
+
 /* ==================== HOVER ABILITY TOOLTIP ==================== */
 .hover-tooltip {
   position: fixed;

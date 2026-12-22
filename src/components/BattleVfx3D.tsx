@@ -410,76 +410,62 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
 
     const meshGroup = createWeaponMesh3D(weapon, colorHex);
     const mats = prepareGroupForFade(meshGroup);
-    const baseScale = 0.88 + tier * 0.08;
+    // Compact, tasteful 3D weapon size that stays neatly inside its own district!
+    const baseScale = 0.46 + tier * 0.045;
     meshGroup.scale.setScalar(baseScale);
     scene.add(meshGroup);
 
-    // 1. Soft HDR-like Halo + Gentle Bokeh Embers
-    spawnSoftHalo(x, y, colorHex, 2.5 + tier * 0.35, 1.05);
-    spawnRipple(x, y, colorHex, 2.0 + tier * 0.28, 0.95, 0.42);
-    spawnBokehEmbers(x, y, colorHex, 20 + tier * 6, 1.85, 1.15, 0.25);
+    // 1. Subtle Soft Halo + Compact Ripple + Gentle Bokeh Embers (contained inside district)
+    spawnSoftHalo(x, y, colorHex, 1.35 + tier * 0.16, 0.85);
+    spawnRipple(x, y, colorHex, 1.15 + tier * 0.14, 0.78, 0.42);
+    spawnBokehEmbers(x, y, colorHex, 12 + tier * 4, 1.05, 0.9, 0.17);
 
-    // 2. Signature GLSL Bezier Ribbon Arc tailored to the character's weapon!
+    // 2. Compact GLSL Bezier Ribbon Arc tailored to the character's weapon!
     if (weapon === 'katana' || weapon === 'axe' || weapon === 'spear' || weapon === 'dragon_knuckles') {
-      // Sweeping curved blade arc
       spawnEnergyRibbon(
         [
-          new THREE.Vector3(x - 1.35, y + 0.95, 0.85),
-          new THREE.Vector3(x - 0.25, y + 0.45, 1.25),
-          new THREE.Vector3(x + 0.55, y - 0.2, 1.1),
-          new THREE.Vector3(x + 1.35, y - 0.95, 0.7),
+          new THREE.Vector3(x - 0.68, y + 0.48, 0.85),
+          new THREE.Vector3(x - 0.12, y + 0.22, 1.15),
+          new THREE.Vector3(x + 0.28, y - 0.1, 1.05),
+          new THREE.Vector3(x + 0.68, y - 0.48, 0.7),
         ],
         colorHex,
-        0.1,
-        0.82
+        0.055,
+        0.72
       );
-      if (tier >= 3) {
-        spawnEnergyRibbon(
-          [
-            new THREE.Vector3(x + 1.25, y + 0.85, 0.85),
-            new THREE.Vector3(x + 0.15, y + 0.25, 1.2),
-            new THREE.Vector3(x - 1.25, y - 0.85, 0.75),
-          ],
-          '#fde047',
-          0.075,
-          0.9
-        );
-      }
     } else if (weapon === 'shredder_claws') {
-      // 3 parallel razor-sharp Shredder claw ribbons!
-      [-0.32, 0, 0.32].forEach((offset) => {
+      [-0.18, 0, 0.18].forEach((offset) => {
         spawnEnergyRibbon(
           [
-            new THREE.Vector3(x - 1.2 + offset, y + 0.95, 0.9),
-            new THREE.Vector3(x + offset * 0.6, y + 0.1, 1.2),
-            new THREE.Vector3(x + 1.2 + offset, y - 0.95, 0.8),
+            new THREE.Vector3(x - 0.62 + offset, y + 0.48, 0.9),
+            new THREE.Vector3(x + offset * 0.6, y + 0.05, 1.15),
+            new THREE.Vector3(x + 0.62 + offset, y - 0.48, 0.8),
           ],
           '#ef4444',
-          0.065,
-          0.85
+          0.04,
+          0.74
         );
       });
     } else if (weapon === 'sai' || weapon === 'kunai' || weapon === 'bow' || weapon === 'lightning') {
-      // Crisp crossed strike ribbons
       spawnEnergyRibbon(
         [
-          new THREE.Vector3(x - 1.1, y + 0.85, 0.9),
-          new THREE.Vector3(x, y, 1.2),
-          new THREE.Vector3(x + 1.1, y - 0.85, 0.8),
+          new THREE.Vector3(x - 0.56, y + 0.44, 0.9),
+          new THREE.Vector3(x, y, 1.15),
+          new THREE.Vector3(x + 0.56, y - 0.44, 0.8),
         ],
         colorHex,
-        0.075,
-        0.78
+        0.045,
+        0.68
       );
       spawnEnergyRibbon(
         [
-          new THREE.Vector3(x + 1.1, y + 0.85, 0.9),
-          new THREE.Vector3(x, y, 1.2),
-          new THREE.Vector3(x - 1.1, y - 0.85, 0.8),
+          new THREE.Vector3(x + 0.56, y + 0.44, 0.9),
+          new THREE.Vector3(x, y, 1.15),
+          new THREE.Vector3(x - 0.56, y - 0.44, 0.8),
         ],
         colorHex,
-        0.075,
-        0.78
+        0.045,
+        0.68
       );
     } else if (
       weapon === 'bo_staff' ||
@@ -488,30 +474,25 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
       weapon === 'shuriken' ||
       weapon === 'shield'
     ) {
-      // Smooth 3D orbital spin ring ribbon!
       const ringPts: THREE.Vector3[] = [];
       for (let i = 0; i <= 12; i++) {
         const a = (i / 12) * Math.PI * 2.15;
-        ringPts.push(new THREE.Vector3(x + Math.cos(a) * 1.05, y + Math.sin(a) * 0.72, 0.95 + Math.sin(a) * 0.35));
+        ringPts.push(new THREE.Vector3(x + Math.cos(a) * 0.56, y + Math.sin(a) * 0.38, 0.95 + Math.sin(a) * 0.2));
       }
-      spawnEnergyRibbon(ringPts, colorHex, 0.085, 0.92);
+      spawnEnergyRibbon(ringPts, colorHex, 0.048, 0.78);
     } else {
-      // Ascending spiral ribbon (Vehicles, Robots, Mutagen, Magic, Flames, Monsters, Pizza, Trophies)
       const spiralPts: THREE.Vector3[] = [];
       for (let i = 0; i <= 14; i++) {
         const t = i / 14;
-        const a = t * Math.PI * 3.0;
-        const r = 0.95 * (1 - t * 0.45);
-        spiralPts.push(new THREE.Vector3(x + Math.cos(a) * r, y - 0.85 + t * 1.9, 0.85 + Math.sin(a) * r * 0.5));
+        const a = t * Math.PI * 2.6;
+        const r = 0.52 * (1 - t * 0.45);
+        spiralPts.push(new THREE.Vector3(x + Math.cos(a) * r, y - 0.45 + t * 0.98, 0.85 + Math.sin(a) * r * 0.4));
       }
-      spawnEnergyRibbon(spiralPts, colorHex, 0.08, 0.98);
-      if (tier >= 3) {
-        spawnPillar(x, y, colorHex, 0.95);
-      }
+      spawnEnergyRibbon(spiralPts, colorHex, 0.046, 0.82);
     }
 
-    // 3. Silky Eased 3D Model Glide with True Alpha Fade-In & Fade-Out
-    const duration = 1.08;
+    // 3. Silky Eased 3D Model Glide with True Alpha Fade-In & Fade-Out (compact district bounds)
+    const duration = 0.88;
     animsRef.current.push({
       age: 0,
       duration,
@@ -528,38 +509,33 @@ export const BattleVfx3D = forwardRef<BattleVfxHandle>((_, ref) => {
           weapon === 'hammer' ||
           weapon === 'dragon_knuckles'
         ) {
-          // Graceful sweeping diagonal arc
           meshGroup.position.set(
-            x - 0.95 + move * 1.85,
-            y + 0.75 - move * 1.25,
-            2.2 - move * 0.95
+            x - 0.5 + move * 0.96,
+            y + 0.38 - move * 0.68,
+            1.85 - move * 0.65
           );
-          meshGroup.rotation.set(0.28, -0.35 + move * 0.7, 0.85 - move * 2.1);
+          meshGroup.rotation.set(0.28, -0.35 + move * 0.7, 0.85 - move * 2.0);
         } else if (weapon === 'motorcycle' || weapon === 'tank' || weapon === 'skateboard') {
-          // Smooth drive-by glide across the district!
           meshGroup.position.set(
-            x - 1.25 + move * 2.4,
-            y - 0.08 + Math.sin(p * Math.PI) * 0.18,
-            2.15 - move * 0.65
+            x - 0.65 + move * 1.25,
+            y - 0.04 + Math.sin(p * Math.PI) * 0.1,
+            1.8 - move * 0.45
           );
-          meshGroup.rotation.set(0.18, Math.PI * 0.35, -0.08 + Math.sin(p * Math.PI) * 0.12);
+          meshGroup.rotation.set(0.18, Math.PI * 0.35, -0.06 + Math.sin(p * Math.PI) * 0.1);
         } else if (weapon === 'bo_staff' || weapon === 'nunchaku' || weapon === 'shuriken') {
-          // Smooth decelerating 3D spin
-          const spinSpeed = 12 * (1 - p * 0.55);
-          meshGroup.position.set(x, y + 0.18 * (1 - move), 2.4 - move * 1.0);
+          const spinSpeed = 10 * (1 - p * 0.55);
+          meshGroup.position.set(x, y + 0.1 * (1 - move), 1.95 - move * 0.7);
           meshGroup.rotation.z -= dt * spinSpeed;
-          meshGroup.rotation.x = 0.45;
-          meshGroup.rotation.y += dt * 3.5;
+          meshGroup.rotation.x = 0.42;
+          meshGroup.rotation.y += dt * 3.2;
         } else if (weapon === 'sai' || weapon === 'kunai' || weapon === 'spear' || weapon === 'bow' || weapon === 'bomb') {
-          // Clean smooth flight forward into target
-          meshGroup.position.set(x, y - 0.45 * (1 - move), 3.4 - move * 2.0);
-          meshGroup.rotation.set(0.55 * (1 - move) + 0.18, move * Math.PI * 1.5, 0);
+          meshGroup.position.set(x, y - 0.25 * (1 - move), 2.5 - move * 1.2);
+          meshGroup.rotation.set(0.45 * (1 - move) + 0.16, move * Math.PI * 1.4, 0);
         } else {
-          // Floating hover & gentle 3D showcase rotation (Robots, Pizza, Mutagen, Crystal, Crown, Trophy, Skull, Flame, Spider)
-          meshGroup.position.set(x, y + Math.sin(p * Math.PI) * 0.32, 2.35 - move * 0.9);
-          meshGroup.rotation.y += dt * 4.5;
-          meshGroup.rotation.x = 0.22 * Math.cos(p * Math.PI);
-          meshGroup.rotation.z = 0.12 * Math.sin(p * Math.PI * 2);
+          meshGroup.position.set(x, y + Math.sin(p * Math.PI) * 0.18, 1.9 - move * 0.65);
+          meshGroup.rotation.y += dt * 4.2;
+          meshGroup.rotation.x = 0.2 * Math.cos(p * Math.PI);
+          meshGroup.rotation.z = 0.1 * Math.sin(p * Math.PI * 2);
         }
 
         const scalePulse = baseScale * (0.78 + easeOutCubic(Math.min(1, p / 0.28)) * 0.28);

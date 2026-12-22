@@ -115,28 +115,36 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       return;
     }
 
-    // Hide all newly played cards face-down, then flip them ONE BY ONE every 920ms!
+    // Hide all newly played cards face-down, then for EACH card:
+    // 1) Flip card open cleanly first -> 2) 380ms later, trigger its compact 3D animation!
     setHiddenRevealUids(new Set(steps.map((s) => s.uid)));
     setIsRevealingTurn(true);
 
-    const STEP_MS = 920;
+    const STEP_MS = 1080;
+    const VFX_AFTER_OPEN_MS = 380;
     steps.forEach((step, idx) => {
-      const t = window.setTimeout(() => {
+      const openAt = 180 + idx * STEP_MS;
+      const openTimer = window.setTimeout(() => {
         setHiddenRevealUids((prev) => {
           const copy = new Set(prev);
           copy.delete(step.uid);
           return copy;
         });
+        sfx.cardFlip();
+      }, openAt);
+      revealTimersRef.current.push(openTimer);
+
+      const vfxTimer = window.setTimeout(() => {
         const def = getCardDef(step.cardId);
         sfx.playForCard(def);
         vfxRef.current?.playCardAbility(step.locIndex, def);
         triggerAbilityCallout(step.locIndex, def);
         triggerCutIn(def, step.side);
-      }, 220 + idx * STEP_MS);
-      revealTimersRef.current.push(t);
+      }, openAt + VFX_AFTER_OPEN_MS);
+      revealTimersRef.current.push(vfxTimer);
     });
 
-    const finishDelay = 220 + steps.length * STEP_MS + 180;
+    const finishDelay = 180 + steps.length * STEP_MS + 200;
     const endTimer = window.setTimeout(() => {
       setHiddenRevealUids(new Set());
       setIsRevealingTurn(false);
