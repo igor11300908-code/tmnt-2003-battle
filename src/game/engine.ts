@@ -288,6 +288,12 @@ export function pickMatchLocations(): LocationDef[] {
   return shuffle(LOCATIONS).slice(0, 3);
 }
 
+export function getTurnRevealFirst(state: GameState): Side {
+  const first = state.initialRevealFirst ?? 'player';
+  // Turn 1, 3, 5 -> initialRevealFirst; Turn 2, 4 -> opposite side!
+  return state.turn % 2 === 1 ? first : first === 'player' ? 'ai' : 'player';
+}
+
 export function createInitialGame(
   playerCardIds: string[],
   aiDeckCardIds?: string[],
@@ -334,10 +340,13 @@ export function createInitialGame(
     aiBonus: 0,
   }));
 
+  const initialRevealFirst: Side = Math.random() < 0.5 ? 'player' : 'ai';
+
   let state: GameState = {
     turn: 1,
     maxTurns: 5,
     phase: 'planning',
+    initialRevealFirst,
     energy: 1,
     maxEnergy: 1,
     bonusEnergyNextTurn: { player: 0, ai: 0 },
@@ -354,12 +363,15 @@ export function createInitialGame(
     queuedPlays: [],
     logs: [],
     lastRevealEvents: [],
+    lastTurnReveals: [],
   };
 
   state.logs = addLog(
     state.logs,
     1,
-    `Бой начался! Открыт район: ${locations[0].def.name}.`,
+    `Бой начался! В 1-м раунде первыми раскрываются карты: ${
+      initialRevealFirst === 'player' ? 'ВАШИ' : 'СОПЕРНИКА'
+    }.`,
     'location'
   );
 
@@ -832,16 +844,10 @@ export function resolveTurn(
   // Reset bonus energy consumed this turn
   next.bonusEnergyNextTurn = { player: 0, ai: 0 };
 
-  // 2. Determine priority (whoever is winning reveals first)
-  const leader = getLeader(next);
-  const revealOrder: Side[] =
-    leader === 'player'
-      ? ['player', 'ai']
-      : leader === 'ai'
-      ? ['ai', 'player']
-      : Math.random() < 0.5
-      ? ['player', 'ai']
-      : ['ai', 'player'];
+  // 2. Determine alternating reveal priority (random on Turn 1, alternates every round!)
+  const firstSide = getTurnRevealFirst(next);
+  const revealOrder: Side[] = firstSide === 'player' ? ['player', 'ai'] : ['ai', 'player'];
+  next.lastTurnReveals = [];
 
   // Track which locations each side played into this turn
   const playerPlayedLocs = new Set(next.queuedPlays.map((q) => q.locationIndex));
@@ -892,10 +898,18 @@ export function resolveTurn(
         side === 'player'
           ? aiPlayedLocs.has(p.locIndex)
           : playerPlayedLocs.has(p.locIndex);
+      const def = getCardDef(card.cardId, card.tokenDef);
+      next.lastTurnReveals.push({
+        uid: card.uid,
+        side,
+        locIndex: p.locIndex,
+        cardId: card.cardId,
+        isSkill: def.isSkill,
+      });
       executeOnReveal(next, p.locIndex, card, enemyPlayedHere);
 
       // Skill cards banish immediately after firing their effect, freeing the slot!
-      if (getCardDef(card.cardId, card.tokenDef).isSkill) {
+      if (def.isSkill) {
         const banishIdx = arr.findIndex((c) => c.uid === card.uid);
         if (banishIdx !== -1) arr.splice(banishIdx, 1);
       }
@@ -1003,6 +1017,7 @@ export function mirrorGameStateForGuest(state: GameState): GameState {
 
   return {
     ...next,
+    initialRevealFirst: flipSide(next.initialRevealFirst ?? 'player'),
     energy: guestEnergy,
     maxEnergy: guestEnergy,
     bonusEnergyNextTurn: {
@@ -1023,6 +1038,10 @@ export function mirrorGameStateForGuest(state: GameState): GameState {
     aiDeck: flipCards(next.playerDeck),
     aiHand: flipCards(next.playerHand),
     queuedPlays: [],
+    lastTurnReveals: (next.lastTurnReveals ?? []).map((r) => ({
+      ...r,
+      side: flipSide(r.side),
+    })),
     locations: next.locations.map((loc) => ({
       ...loc,
       playerCards: flipCards(loc.aiCards),

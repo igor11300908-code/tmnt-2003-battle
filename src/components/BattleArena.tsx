@@ -5,6 +5,7 @@ import {
   computeLocationPower,
   getEffectiveCost,
   getRemainingEnergy,
+  getTurnRevealFirst,
   playerRetreat,
   playerSnap,
   previewCardScoreInLocation,
@@ -88,6 +89,81 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [lastRankEarned, setLastRankEarned] = useState(0);
   const [rankedUpFrom, setRankedUpFrom] = useState<string | null>(null);
   const [shaking, setShaking] = useState(false);
+  const [hiddenRevealUids, setHiddenRevealUids] = useState<Set<string>>(() => new Set());
+  const [isRevealingTurn, setIsRevealingTurn] = useState(false);
+  const revealTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      revealTimersRef.current.forEach((t) => window.clearTimeout(t));
+    };
+  }, []);
+
+  const runSequentialReveals = (
+    nextState: GameState,
+    prevState: GameState,
+    onAllDone?: () => void
+  ) => {
+    revealTimersRef.current.forEach((t) => window.clearTimeout(t));
+    revealTimersRef.current = [];
+
+    const steps = nextState.lastTurnReveals ?? [];
+    if (steps.length === 0) {
+      setHiddenRevealUids(new Set());
+      setIsRevealingTurn(false);
+      if (onAllDone) onAllDone();
+      return;
+    }
+
+    // Hide all newly played cards face-down, then flip them ONE BY ONE every 920ms!
+    setHiddenRevealUids(new Set(steps.map((s) => s.uid)));
+    setIsRevealingTurn(true);
+
+    const STEP_MS = 920;
+    steps.forEach((step, idx) => {
+      const t = window.setTimeout(() => {
+        setHiddenRevealUids((prev) => {
+          const copy = new Set(prev);
+          copy.delete(step.uid);
+          return copy;
+        });
+        const def = getCardDef(step.cardId);
+        sfx.playForCard(def);
+        vfxRef.current?.playCardAbility(step.locIndex, def);
+        triggerAbilityCallout(step.locIndex, def);
+        triggerCutIn(def, step.side);
+      }, 220 + idx * STEP_MS);
+      revealTimersRef.current.push(t);
+    });
+
+    const finishDelay = 220 + steps.length * STEP_MS + 180;
+    const endTimer = window.setTimeout(() => {
+      setHiddenRevealUids(new Set());
+      setIsRevealingTurn(false);
+
+      // Reveal new District (Turn 2 or 3) cleanly after cards finish
+      for (let i = 0; i < 3; i++) {
+        if (!prevState.locations[i].revealed && nextState.locations[i].revealed) {
+          setJustRevealedLoc(i);
+          window.setTimeout(() => setJustRevealedLoc(null), 900);
+          vfxRef.current?.revealDistrict(i, nextState.locations[i].def.accent || '#38bdf8');
+        }
+      }
+
+      // Final Round 5/5 banner
+      if (
+        nextState.phase === 'planning' &&
+        nextState.turn === nextState.maxTurns &&
+        prevState.turn < nextState.maxTurns
+      ) {
+        setShowFinalRoundBanner(true);
+        window.setTimeout(() => setShowFinalRoundBanner(false), 1100);
+      }
+
+      if (onAllDone) onAllDone();
+    }, finishDelay);
+    revealTimersRef.current.push(endTimer);
+  };
 
   const computeMatchRewards = (finalState: GameState) => {
     const wonLocations = [0, 1, 2].filter(
@@ -158,15 +234,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const queuedIds = new Set(game.queuedPlays.map((q) => q.uid));
 
   const playCardIntoLocation = (uid: string, locIndex: number) => {
-    if (game.phase !== 'planning' || pvpConfig?.waitingForOpponent) return;
+    if (game.phase !== 'planning' || isRevealingTurn || pvpConfig?.waitingForOpponent) return;
     if (!canPlayCardAt(game, uid, locIndex)) return;
     const inst = game.playerHand.find((c) => c.uid === uid);
+    // Quiet tactile placement during planning — full 3D weapon & ability effects fire 1-by-1 on reveal!
+    sfx.cardPlace();
     if (inst) {
       const def = getCardDef(inst.cardId, inst.tokenDef);
-      sfx.playForCard(def);
-      vfxRef.current?.playCardAbility(locIndex, def);
-      triggerAbilityCallout(locIndex, def);
-      triggerCutIn(def, 'player');
       if (onTrackQuest) {
         const deltas: Partial<Record<QuestMetric, number>> = {};
         if (def.isSkill || def.faction === 'Бонус') deltas.play_skill = 1;
@@ -178,9 +252,6 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         if (def.rarity !== 'О') deltas.play_rare_plus = 1;
         onTrackQuest(deltas);
       }
-    } else {
-      sfx.cardPlace();
-      vfxRef.current?.impact(locIndex, '#4ade80', 'sm');
     }
     setGame((prev) => queuePlayerCard(prev, uid, locIndex));
     setSelectedCardUid(null);
@@ -265,52 +336,41 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     playCardIntoLocation(selectedCardUid, locIndex);
   };
 
-  // Trigger Victory/Defeat rewards & 3D fireworks when PvP match finishes remotely!
-  const prevPhaseRef = useRef(game.phase);
-  const prevTurnRef = useRef(game.turn);
+  // Trigger sequential 1-by-1 reveals & Victory/Defeat rewards when PvP turn resolves remotely!
+  const prevGameSnapRef = useRef<GameState>(game);
   useEffect(() => {
-    if (pvpConfig && game.turn > prevTurnRef.current) {
-      sfx.cardFlip();
-      if (game.turn === 2 || game.turn === 3) {
-        const revIdx = game.turn - 1;
-        setJustRevealedLoc(revIdx);
-        window.setTimeout(() => setJustRevealedLoc(null), 950);
-        vfxRef.current?.revealDistrict(revIdx, game.locations[revIdx]?.def.accent || '#38bdf8');
-      }
-      if (game.turn === game.maxTurns) {
-        setShowFinalRoundBanner(true);
-        window.setTimeout(() => setShowFinalRoundBanner(false), 1150);
-      }
+    const prev = prevGameSnapRef.current;
+    if (pvpConfig && (game.turn > prev.turn || (prev.phase !== 'finished' && game.phase === 'finished'))) {
+      runSequentialReveals(game, prev, () => {
+        if (game.phase === 'finished' && game.winner && !matchReported) {
+          setMatchReported(true);
+          if (game.winner === 'player') {
+            sfx.victory();
+            vfxRef.current?.victory();
+          } else if (game.winner === 'ai') {
+            sfx.defeat();
+          }
+          const delta =
+            game.winner === 'player'
+              ? game.cubes
+              : game.winner === 'ai'
+              ? -game.cubes
+              : 0;
+          const { rankEarned, coinsEarned } = computeMatchRewards(game);
+          const beforeRank = getRankProgress(rankPoints);
+          const afterRank = getRankProgress(rankPoints + rankEarned);
+          setRankedUpFrom(afterRank.index > beforeRank.index ? beforeRank.name : null);
+          setLastCoinsEarned(coinsEarned);
+          setLastRankEarned(rankEarned);
+          onMatchEnd(game.winner, delta, coinsEarned, rankEarned);
+        }
+      });
     }
-    prevTurnRef.current = game.turn;
-
-    if (pvpConfig && prevPhaseRef.current !== 'finished' && game.phase === 'finished' && game.winner && !matchReported) {
-      setMatchReported(true);
-      if (game.winner === 'player') {
-        sfx.victory();
-        vfxRef.current?.victory();
-      } else if (game.winner === 'ai') {
-        sfx.defeat();
-      }
-      const delta =
-        game.winner === 'player'
-          ? game.cubes
-          : game.winner === 'ai'
-          ? -game.cubes
-          : 0;
-      const { rankEarned, coinsEarned } = computeMatchRewards(game);
-      const beforeRank = getRankProgress(rankPoints);
-      const afterRank = getRankProgress(rankPoints + rankEarned);
-      setRankedUpFrom(afterRank.index > beforeRank.index ? beforeRank.name : null);
-      setLastCoinsEarned(coinsEarned);
-      setLastRankEarned(rankEarned);
-      onMatchEnd(game.winner, delta, coinsEarned, rankEarned);
-    }
-    prevPhaseRef.current = game.phase;
+    prevGameSnapRef.current = game;
   }, [game.phase, game.turn, game.winner, pvpConfig, matchReported]);
 
   const handleEndTurn = () => {
-    if (game.phase !== 'planning') return;
+    if (game.phase !== 'planning' || isRevealingTurn) return;
     if (pvpConfig) {
       if (pvpConfig.waitingForOpponent) return;
       setSelectedCardUid(null);
@@ -319,16 +379,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       pvpConfig.onSubmitTurn();
       return;
     }
+    const prevState = game;
     const prevPlayerPows = [0, 1, 2].map((i) => computeLocationPower(game, i, 'player'));
-    const prevAiPows = [0, 1, 2].map((i) => computeLocationPower(game, i, 'ai'));
-    const prevAiCounts = [0, 1, 2].map((i) => game.locations[i].aiCards.length);
-    const queuedSnapshot = game.queuedPlays
-      .map((q) => {
-        const inst = game.playerHand.find((c) => c.uid === q.uid);
-        return inst ? { locIndex: q.locationIndex, def: getCardDef(inst.cardId, inst.tokenDef) } : null;
-      })
-      .filter((x): x is { locIndex: number; def: CardDef } => Boolean(x));
-    const hadQueued = queuedSnapshot.length > 0;
 
     setSelectedCardUid(null);
     setPointerDrag(null);
@@ -336,122 +388,54 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     const next = resolveTurn(game);
     setGame(next);
 
-    // Trigger Final Round 5/5 comic banner!
-    if (next.phase === 'planning' && next.turn === next.maxTurns && game.turn < next.maxTurns) {
-      setShowFinalRoundBanner(true);
-      window.setTimeout(() => setShowFinalRoundBanner(false), 1150);
-    }
-
-    // Fire silky staggered 3D weapon & ribbon animations for every played player card + newly revealed AI card!
-    let animStep = 0;
-    queuedSnapshot.forEach(({ locIndex, def }) => {
-      const delay = animStep * 320;
-      animStep += 1;
-      window.setTimeout(() => {
-        vfxRef.current?.playCardAbility(locIndex, def);
-        triggerAbilityCallout(locIndex, def);
-      }, delay);
-    });
-    for (let i = 0; i < 3; i++) {
-      const newAiCards = next.locations[i].aiCards.slice(prevAiCounts[i]);
-      newAiCards.forEach((inst) => {
-        const def = getCardDef(inst.cardId, inst.tokenDef);
-        const delay = animStep * 320;
-        animStep += 1;
-        window.setTimeout(() => {
-          vfxRef.current?.playCardAbility(i, def);
-          triggerCutIn(def, 'ai');
-        }, delay);
-      });
-    }
-
-    // Spawn floating power delta popups + staggered Three.js 3D shockwaves/beams!
-    const newPopups: Array<{
-      id: number;
-      locIndex: number;
-      text: string;
-      tone: 'buff' | 'debuff' | 'skill';
-    }> = [];
-    let bigImpact = false;
-    const now = Date.now();
-    for (let i = 0; i < 3; i++) {
-      const dp = computeLocationPower(next, i, 'player') - prevPlayerPows[i];
-      const da = computeLocationPower(next, i, 'ai') - prevAiPows[i];
-      const newlyRevealed = !game.locations[i].revealed && next.locations[i].revealed;
-
-      if (newlyRevealed) {
-        setJustRevealedLoc(i);
-        setTimeout(() => setJustRevealedLoc(null), 950);
-        setTimeout(() => {
-          vfxRef.current?.revealDistrict(i, next.locations[i].def.accent || '#38bdf8');
-        }, 120);
+    // Reveal EVERY played card strictly ONE BY ONE in alternating turn order!
+    runSequentialReveals(next, prevState, () => {
+      const newPopups: Array<{
+        id: number;
+        locIndex: number;
+        text: string;
+        tone: 'buff' | 'debuff' | 'skill';
+      }> = [];
+      const now = Date.now();
+      for (let i = 0; i < 3; i++) {
+        const dp = computeLocationPower(next, i, 'player') - prevPlayerPows[i];
+        if (dp !== 0) {
+          newPopups.push({
+            id: now + i * 10 + 1,
+            locIndex: i,
+            text: dp > 0 ? `+${dp}` : `${dp}`,
+            tone: dp > 0 ? 'buff' : 'debuff',
+          });
+        }
+      }
+      if (newPopups.length > 0) {
+        setVfxPopups(newPopups);
+        window.setTimeout(() => setVfxPopups([]), 1050);
       }
 
-      if (dp !== 0) {
-        newPopups.push({
-          id: now + i * 10 + 1,
-          locIndex: i,
-          text: dp > 0 ? `+${dp}` : `${dp}`,
-          tone: dp > 0 ? 'buff' : 'debuff',
-        });
-        const col = dp > 0 ? '#4ade80' : '#ef4444';
-        setTimeout(() => {
-          if (Math.abs(dp) >= 5) {
-            vfxRef.current?.beam(i, col);
-            vfxRef.current?.impact(i, col, 'lg');
-          } else {
-            vfxRef.current?.impact(i, col, 'md');
-          }
-        }, i * 130);
-        if (Math.abs(dp) >= 6) bigImpact = true;
-      } else if (da !== 0) {
-        setTimeout(() => {
-          vfxRef.current?.impact(i, da < 0 ? '#facc15' : '#ef4444', 'sm');
-        }, i * 130);
-      }
-      if (da < 0) {
-        bigImpact = true;
-      }
-    }
-    if (newPopups.length > 0) {
-      setVfxPopups(newPopups);
-      setTimeout(() => setVfxPopups([]), 1050);
-    }
-    if (hadQueued) {
-      sfx.cardFlip();
-      setTimeout(() => (bigImpact ? sfx.hit() : sfx.buff()), 160);
-    } else {
-      sfx.cardFlip();
-    }
-    if (bigImpact) {
-      setShaking(true);
-      setTimeout(() => setShaking(false), 380);
-    }
-
-    if (next.phase === 'finished' && next.winner && !matchReported) {
-      setMatchReported(true);
-      if (next.winner === 'player') {
-        setTimeout(() => {
+      if (next.phase === 'finished' && next.winner && !matchReported) {
+        setMatchReported(true);
+        if (next.winner === 'player') {
           sfx.victory();
           vfxRef.current?.victory();
-        }, 260);
-      } else if (next.winner === 'ai') {
-        setTimeout(() => sfx.defeat(), 300);
+        } else if (next.winner === 'ai') {
+          sfx.defeat();
+        }
+        const delta =
+          next.winner === 'player'
+            ? next.cubes
+            : next.winner === 'ai'
+            ? -next.cubes
+            : 0;
+        const { rankEarned, coinsEarned } = computeMatchRewards(next);
+        const beforeRank = getRankProgress(rankPoints);
+        const afterRank = getRankProgress(rankPoints + rankEarned);
+        setRankedUpFrom(afterRank.index > beforeRank.index ? beforeRank.name : null);
+        setLastCoinsEarned(coinsEarned);
+        setLastRankEarned(rankEarned);
+        onMatchEnd(next.winner, delta, coinsEarned, rankEarned);
       }
-      const delta =
-        next.winner === 'player'
-          ? next.cubes
-          : next.winner === 'ai'
-          ? -next.cubes
-          : 0;
-      const { rankEarned, coinsEarned } = computeMatchRewards(next);
-      const beforeRank = getRankProgress(rankPoints);
-      const afterRank = getRankProgress(rankPoints + rankEarned);
-      setRankedUpFrom(afterRank.index > beforeRank.index ? beforeRank.name : null);
-      setLastCoinsEarned(coinsEarned);
-      setLastRankEarned(rankEarned);
-      onMatchEnd(next.winner, delta, coinsEarned, rankEarned);
-    }
+    });
   };
 
   const handleMutagenSurge = () => {
@@ -581,55 +565,65 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           </div>
         </div>
       )}
-      {/* Clean Compact Battle HUD (Marvel Snap style — no text wrapping or duplicate wallet!) */}
+      {/* Clean Compact Battle HUD (Marvel Snap style — shows who reveals 1st this round!) */}
       <header className="arena-hud">
-        <div className="hud-side">
-          <div className="avatar player-av">
-            <img src="/cards/5.jpg" alt="Черепашки" className="avatar-img" />
-          </div>
-          <div className="hud-text">
-            <div className="hud-name">ВЫ</div>
-            <div className="hud-sub">Колода: {game.playerDeck.length}</div>
-          </div>
-        </div>
+        {(() => {
+          const firstSide = getTurnRevealFirst(game);
+          return (
+            <>
+              <div className={`hud-side ${firstSide === 'player' ? 'reveal-priority' : ''}`}>
+                <div className="avatar player-av">
+                  <img src="/cards/5.jpg" alt="Черепашки" className="avatar-img" />
+                </div>
+                <div className="hud-text">
+                  <div className="hud-name">
+                    ВЫ {firstSide === 'player' && <span className="priority-pill">1-Й</span>}
+                  </div>
+                  <div className="hud-sub">Колода: {game.playerDeck.length}</div>
+                </div>
+              </div>
 
-        <div className="hud-center">
-          <button
-            className={`mutagen-btn ${game.playerSnapped ? 'active-surge' : ''}`}
-            onClick={handleMutagenSurge}
-            disabled={game.playerSnapped || game.phase !== 'planning'}
-            title="1 раз за матч: удваивает мутаген на кону и даёт +1 энергии прямо сейчас!"
-          >
-            <Flame size={14} />
-            <span className="mutagen-canisters">
-              <FlaskConical size={11} /> {game.cubes}
-            </span>
-            <span className="mutagen-label">
-              {game.playerSnapped ? 'РЫВОК!' : 'КАВАБАНГА! +1'}
-            </span>
-          </button>
-          <div className="turn-pill">
-            Р <strong>{game.turn}</strong>/{game.maxTurns} · {playerLeadingCount}/3
-          </div>
-        </div>
+              <div className="hud-center">
+                <button
+                  className={`mutagen-btn ${game.playerSnapped ? 'active-surge' : ''}`}
+                  onClick={handleMutagenSurge}
+                  disabled={game.playerSnapped || game.phase !== 'planning' || isRevealingTurn}
+                  title="1 раз за матч: удваивает мутаген на кону и даёт +1 энергии прямо сейчас!"
+                >
+                  <Flame size={14} />
+                  <span className="mutagen-canisters">
+                    <FlaskConical size={11} /> {game.cubes}
+                  </span>
+                  <span className="mutagen-label">
+                    {game.playerSnapped ? 'РЫВОК!' : 'КАВАБАНГА! +1'}
+                  </span>
+                </button>
+                <div className="turn-pill">
+                  Р <strong>{game.turn}</strong>/{game.maxTurns} · {playerLeadingCount}/3
+                </div>
+              </div>
 
-        <div className="hud-side right">
-          <div className="hud-text">
-            <div className="hud-name">
-              {pvpConfig ? pvpConfig.opponentName.toUpperCase() : 'КЛАН ФУТ'}
-            </div>
-            <div className="hud-sub">
-              Рука: {game.aiHand.length}
-              {pvpConfig?.opponentReady && (
-                <span className="pvp-ready-tag"> · ГОТОВ!</span>
-              )}
-              {game.aiSnapped && <span className="ai-surge-tag"> · ЯРОСТЬ!</span>}
-            </div>
-          </div>
-          <div className="avatar ai-av">
-            <img src="/cards/175.jpg" alt="Соперник" className="avatar-img" />
-          </div>
-        </div>
+              <div className={`hud-side right ${firstSide === 'ai' ? 'reveal-priority' : ''}`}>
+                <div className="hud-text">
+                  <div className="hud-name">
+                    {firstSide === 'ai' && <span className="priority-pill">1-Й</span>}{' '}
+                    {pvpConfig ? pvpConfig.opponentName.toUpperCase() : 'КЛАН ФУТ'}
+                  </div>
+                  <div className="hud-sub">
+                    Рука: {game.aiHand.length}
+                    {pvpConfig?.opponentReady && (
+                      <span className="pvp-ready-tag"> · ГОТОВ!</span>
+                    )}
+                    {game.aiSnapped && <span className="ai-surge-tag"> · ЯРОСТЬ!</span>}
+                  </div>
+                </div>
+                <div className="avatar ai-av">
+                  <img src="/cards/175.jpg" alt="Соперник" className="avatar-img" />
+                </div>
+              </div>
+            </>
+          );
+        })()}
       </header>
 
       {/* 3 Locations Board */}
@@ -701,6 +695,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 </div>
                 <div className="loc-cards-grid">
                   {loc.aiCards.map((inst) => {
+                    if (hiddenRevealUids.has(inst.uid)) {
+                      return (
+                        <div key={inst.uid} className="board-card-facedown">
+                          <img src="/packs/card_back.jpg" alt="Закрытая карта" />
+                        </div>
+                      );
+                    }
                     const def = getCardDef(inst.cardId, inst.tokenDef);
                     return (
                       <CardView
@@ -781,6 +782,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               <div className="loc-side player-side">
                 <div className="loc-cards-grid">
                   {loc.playerCards.map((inst) => {
+                    if (hiddenRevealUids.has(inst.uid)) {
+                      return (
+                        <div key={inst.uid} className="board-card-facedown">
+                          <img src="/packs/card_back.jpg" alt="Закрытая карта" />
+                        </div>
+                      );
+                    }
                     const def = getCardDef(inst.cardId, inst.tokenDef);
                     return (
                       <CardView
@@ -920,11 +928,17 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           <button
             className="ctrl-btn end-turn-btn"
             onClick={handleEndTurn}
-            disabled={game.phase !== 'planning' || Boolean(pvpConfig?.waitingForOpponent)}
+            disabled={
+              game.phase !== 'planning' ||
+              isRevealingTurn ||
+              Boolean(pvpConfig?.waitingForOpponent)
+            }
           >
             <Swords size={17} />
             <span>
-              {pvpConfig?.waitingForOpponent
+              {isRevealingTurn
+                ? 'РАСКРЫТИЕ...'
+                : pvpConfig?.waitingForOpponent
                 ? 'ЖДЁМ ДРУГА...'
                 : game.turn === game.maxTurns
                 ? 'ФИНАЛ!'
@@ -967,8 +981,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           );
         })()}
 
-      {/* Match Result Modal */}
-      {game.phase === 'finished' && (
+      {/* Match Result Modal (waits until final card reveals one-by-one!) */}
+      {game.phase === 'finished' && !isRevealingTurn && (
         <div className="modal-backdrop">
           <div className={`result-modal outcome-${game.winner}`}>
             <h2>

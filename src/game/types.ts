@@ -101,10 +101,19 @@ export interface LogEntry {
   tone: 'info' | 'player' | 'ai' | 'snap' | 'location';
 }
 
+export interface RevealStep {
+  uid: string;
+  side: Side;
+  locIndex: number;
+  cardId: string;
+  isSkill?: boolean;
+}
+
 export interface GameState {
   turn: number; // 1..5
   maxTurns: number; // 5
   phase: 'planning' | 'resolving' | 'finished';
+  initialRevealFirst: Side; // Randomly chosen before Turn 1; alternates every turn!
   energy: number;
   maxEnergy: number;
   bonusEnergyNextTurn: { player: number; ai: number };
@@ -121,6 +130,7 @@ export interface GameState {
   queuedPlays: QueuedPlay[];
   logs: LogEntry[];
   lastRevealEvents: string[];
+  lastTurnReveals: RevealStep[];
 }
 
 export interface PresetDeck {
