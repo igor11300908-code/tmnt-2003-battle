@@ -63,10 +63,65 @@ export interface OwnedCardState {
 export interface PlayerProfile {
   coins: number;
   mutagen: number;
+  rankPoints: number;
   wins: number;
   matches: number;
   owned: Record<string, OwnedCardState>;
   giftCount: number;
+}
+
+export const RANK_POINTS_PER_TIER = 10;
+
+export interface RankDef {
+  name: string;
+  color: string;
+  arenaArt: string;
+}
+
+export const RANKS: RankDef[] = [
+  { name: 'Ученик', color: '#94a3b8', arenaArt: '/locations/sewer_lair.jpg' },
+  { name: 'Новичок Додзё', color: '#4ade80', arenaArt: '/locations/sewer_lair.jpg' },
+  { name: 'Ниндзя', color: '#38bdf8', arenaArt: '/locations/ny_rooftops.jpg' },
+  { name: 'Воин Тени', color: '#818cf8', arenaArt: '/locations/ny_rooftops.jpg' },
+  { name: 'Сэнсэй', color: '#c084fc', arenaArt: '/locations/ancient_dojo.jpg' },
+  { name: 'Мастер', color: '#f59e0b', arenaArt: '/locations/ancient_dojo.jpg' },
+  { name: 'Грандмастер', color: '#fb7185', arenaArt: '/locations/foot_hq.jpg' },
+  { name: 'Чемпион Нексуса', color: '#facc15', arenaArt: '/locations/battle_nexus.jpg' },
+  { name: 'Легенда Нью-Йорка', color: '#22c55e', arenaArt: '/locations/battle_nexus.jpg' },
+];
+
+export interface RankProgress {
+  index: number;
+  name: string;
+  nextName: string | null;
+  color: string;
+  arenaArt: string;
+  currentInRank: number;
+  needed: number;
+  isMax: boolean;
+  pct: number;
+  totalPoints: number;
+}
+
+export function getRankProgress(rankPoints: number): RankProgress {
+  const safePts = Math.max(0, Math.floor(rankPoints || 0));
+  const maxIdx = RANKS.length - 1;
+  const idx = Math.min(maxIdx, Math.floor(safePts / RANK_POINTS_PER_TIER));
+  const isMax = idx >= maxIdx;
+  const currentInRank = isMax ? RANK_POINTS_PER_TIER : safePts % RANK_POINTS_PER_TIER;
+  const rank = RANKS[idx];
+  return {
+    index: idx,
+    name: rank.name,
+    nextName: isMax ? null : RANKS[idx + 1].name,
+    color: rank.color,
+    arenaArt: rank.arenaArt,
+    currentInRank,
+    needed: RANK_POINTS_PER_TIER,
+    isMax,
+    pct: isMax ? 100 : Math.round((currentInRank / RANK_POINTS_PER_TIER) * 100),
+    totalPoints: safePts,
+  };
 }
 
 export const MAX_CARD_LEVEL = 5;
@@ -116,6 +171,7 @@ export function createStarterProfile(): PlayerProfile {
   return {
     coins: 200,
     mutagen: 10,
+    rankPoints: 0,
     wins: 0,
     matches: 0,
     owned,
@@ -129,9 +185,17 @@ export function loadProfile(): PlayerProfile {
   try {
     const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as PlayerProfile;
+      const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
       if (parsed && parsed.owned && Object.keys(parsed.owned).length >= 10) {
-        return parsed;
+        return {
+          coins: parsed.coins ?? 200,
+          mutagen: parsed.mutagen ?? 10,
+          rankPoints: parsed.rankPoints ?? 0,
+          wins: parsed.wins ?? 0,
+          matches: parsed.matches ?? 0,
+          owned: parsed.owned,
+          giftCount: parsed.giftCount ?? 0,
+        };
       }
     }
   } catch {

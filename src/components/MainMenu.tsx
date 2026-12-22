@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ALL_CARDS, getCardDef } from '../game/catalog';
-import { PlayerProfile } from '../game/progression';
+import { getRankProgress, PlayerProfile } from '../game/progression';
 import { Shield, Swords, Trophy, Users, Zap } from 'lucide-react';
 
 interface MainMenuProps {
@@ -31,19 +31,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
     setParallax({ rx: -py * 12, ry: px * 16 });
   };
 
-  const leagueName =
-    profile.mutagen >= 40
-      ? 'Арена 3 · Боевой Нексус'
-      : profile.mutagen >= 20
-      ? 'Арена 2 · Крыши Нью-Йорка'
-      : 'Арена 1 · Логово в канализации';
-
-  const leagueArt =
-    profile.mutagen >= 40
-      ? '/locations/battle_nexus.jpg'
-      : profile.mutagen >= 20
-      ? '/locations/ny_rooftops.jpg'
-      : '/locations/sewer_lair.jpg';
+  const rank = getRankProgress(profile.rankPoints);
+  const leagueArt = rank.arenaArt;
 
   return (
     <div
@@ -87,12 +76,26 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             <img src="/cards/175.jpg" alt="Шреддер" className="crest-card c-right" />
           </div>
         </div>
-        <div className="crest-banner">
-          <Shield size={14} />
-          <span>{leagueName}</span>
-          <span className="crest-wins">
-            <Trophy size={13} /> {profile.wins}
-          </span>
+        <div className="crest-banner crest-rank-banner">
+          <div className="crb-row">
+            <span className="crb-title">
+              <Shield size={14} /> {rank.name}
+            </span>
+            <span className="crb-meta">
+              {rank.isMax
+                ? 'МАКС. РАНГ'
+                : `${rank.currentInRank}/${rank.needed} → ${rank.nextName}`}
+            </span>
+            <span className="crest-wins">
+              <Trophy size={13} /> {profile.wins}
+            </span>
+          </div>
+          <div className="rank-bar-track hub-rank-track">
+            <div
+              className="rank-bar-fill"
+              style={{ width: `${rank.pct}%`, background: rank.color }}
+            />
+          </div>
         </div>
       </div>
 

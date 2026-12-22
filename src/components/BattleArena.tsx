@@ -14,6 +14,7 @@ import {
 } from '../game/engine';
 import { getCardDef } from '../game/catalog';
 import { FACTION_META, getFactionAbilityInfo } from '../game/factions';
+import { getRankProgress } from '../game/progression';
 import { sfx } from '../game/sound';
 import { CardDef, Faction, GameState } from '../game/types';
 import { CardView, HoverPayload } from './CardView';
@@ -35,8 +36,14 @@ interface BattleArenaProps {
   game: GameState;
   setGame: React.Dispatch<React.SetStateAction<GameState>>;
   rankCubes: number;
+  rankPoints: number;
   coins: number;
-  onMatchEnd: (winner: 'player' | 'ai' | 'draw', cubesDelta: number, coinsEarned: number) => void;
+  onMatchEnd: (
+    winner: 'player' | 'ai' | 'draw',
+    cubesDelta: number,
+    coinsEarned: number,
+    rankPointsEarned: number
+  ) => void;
   onNewMatch: () => void;
   onOpenShop: () => void;
   onOpenDeckBuilder: () => void;
@@ -49,6 +56,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   game,
   setGame,
   rankCubes,
+  rankPoints,
   coins,
   onMatchEnd,
   onNewMatch,
@@ -74,7 +82,22 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const suppressClickRef = useRef(false);
   const [matchReported, setMatchReported] = useState(false);
   const [lastCoinsEarned, setLastCoinsEarned] = useState(0);
+  const [lastRankEarned, setLastRankEarned] = useState(0);
+  const [rankedUpFrom, setRankedUpFrom] = useState<string | null>(null);
   const [shaking, setShaking] = useState(false);
+
+  const computeMatchRewards = (finalState: GameState) => {
+    const wonLocations = [0, 1, 2].filter(
+      (i) => computeLocationPower(finalState, i, 'player') > computeLocationPower(finalState, i, 'ai')
+    ).length;
+    const totalPlayerPower = [0, 1, 2].reduce(
+      (sum, i) => sum + computeLocationPower(finalState, i, 'player'),
+      0
+    );
+    const rankEarned = finalState.retreatedBy === 'player' ? 0 : wonLocations;
+    const coinsEarned = Math.max(0, totalPlayerPower);
+    return { wonLocations, totalPlayerPower, rankEarned, coinsEarned };
+  };
   const [showKawabangaBanner, setShowKawabangaBanner] = useState(false);
   const [showFinalRoundBanner, setShowFinalRoundBanner] = useState(false);
   const [cutInCard, setCutInCard] = useState<{ card: CardDef; side: 'player' | 'ai' } | null>(null);
@@ -262,14 +285,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           : game.winner === 'ai'
           ? -game.cubes
           : 0;
-      const rewardCoins =
-        game.winner === 'player'
-          ? 140 + game.cubes * 15
-          : game.winner === 'draw'
-          ? 70
-          : 45;
-      setLastCoinsEarned(rewardCoins);
-      onMatchEnd(game.winner, delta, rewardCoins);
+      const { rankEarned, coinsEarned } = computeMatchRewards(game);
+      const beforeRank = getRankProgress(rankPoints);
+      const afterRank = getRankProgress(rankPoints + rankEarned);
+      setRankedUpFrom(afterRank.index > beforeRank.index ? beforeRank.name : null);
+      setLastCoinsEarned(coinsEarned);
+      setLastRankEarned(rankEarned);
+      onMatchEnd(game.winner, delta, coinsEarned, rankEarned);
     }
     prevPhaseRef.current = game.phase;
   }, [game.phase, game.turn, game.winner, pvpConfig, matchReported]);
@@ -411,14 +433,13 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           : next.winner === 'ai'
           ? -next.cubes
           : 0;
-      const rewardCoins =
-        next.winner === 'player'
-          ? 120 + next.cubes * 15
-          : next.winner === 'draw'
-          ? 65
-          : 40;
-      setLastCoinsEarned(rewardCoins);
-      onMatchEnd(next.winner, delta, rewardCoins);
+      const { rankEarned, coinsEarned } = computeMatchRewards(next);
+      const beforeRank = getRankProgress(rankPoints);
+      const afterRank = getRankProgress(rankPoints + rankEarned);
+      setRankedUpFrom(afterRank.index > beforeRank.index ? beforeRank.name : null);
+      setLastCoinsEarned(coinsEarned);
+      setLastRankEarned(rankEarned);
+      onMatchEnd(next.winner, delta, coinsEarned, rankEarned);
     }
   };
 
@@ -443,8 +464,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     setGame(next);
     if (!matchReported) {
       setMatchReported(true);
-      setLastCoinsEarned(25);
-      onMatchEnd('ai', -Math.max(1, Math.floor(game.cubes / 2)), 25);
+      const { coinsEarned } = computeMatchRewards(next);
+      setRankedUpFrom(null);
+      setLastCoinsEarned(coinsEarned);
+      setLastRankEarned(0);
+      onMatchEnd('ai', -Math.max(1, Math.floor(game.cubes / 2)), coinsEarned, 0);
     }
   };
 
@@ -945,16 +969,31 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 : 'НИЧЬЯ!'}
             </h2>
             <p className="result-cubes">
-              {game.retreatedBy === 'player'
-                ? `−${Math.max(1, Math.floor(game.cubes / 2))} мутагена`
-                : game.winner === 'player'
-                ? `+${game.cubes} мутагена`
-                : game.winner === 'ai'
-                ? `−${game.cubes} мутагена`
-                : '±0 мутагена'}
+              <span className="reward-coins-tag">+{lastCoinsEarned} монет (общая сила)</span>
               {' · '}
-              <span className="reward-coins-tag">+{lastCoinsEarned} монет</span>
+              <span className="reward-rank-tag">+{lastRankEarned} очк. ранга</span>
             </p>
+            {(() => {
+              const rp = getRankProgress(rankPoints);
+              return (
+                <div className={`result-rank-card ${rankedUpFrom ? 'ranked-up' : ''}`}>
+                  <div className="rrc-top">
+                    <span className="rrc-name" style={{ color: rp.color }}>
+                      {rankedUpFrom ? `ПОВЫШЕНИЕ РАНГА! ${rp.name}` : `Ранг: ${rp.name}`}
+                    </span>
+                    <span className="rrc-pts">
+                      {rp.isMax ? 'МАКС.' : `${rp.currentInRank} / ${rp.needed}`}
+                    </span>
+                  </div>
+                  <div className="rank-bar-track">
+                    <div
+                      className="rank-bar-fill"
+                      style={{ width: `${rp.pct}%`, background: rp.color }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
             <div className="result-summary">
               {game.locations.map((loc, i) => (
                 <div key={i} className="result-loc-row">

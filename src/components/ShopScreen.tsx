@@ -16,7 +16,6 @@ import {
   Box,
   Coins,
   FlaskConical,
-  Gift,
   Layers,
   Scissors,
   Sparkles,
@@ -97,14 +96,6 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
         delay += 210;
       }
     });
-  };
-
-  const handleClaimSplinterGift = () => {
-    setProfile((prev) => ({
-      ...prev,
-      coins: prev.coins + 150,
-      giftCount: prev.giftCount + 1,
-    }));
   };
 
   const ownedCount = Object.keys(profile.owned).length;
@@ -218,22 +209,6 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
               </div>
             );
           })}
-        </div>
-
-        {/* Splinter Bonus Gift Banner */}
-        <div className="splinter-gift-bar">
-          <div className="sg-info">
-            <div className="sg-avatar">
-              <img src="/cards/3.jpg" alt="Сплинтер" />
-            </div>
-            <div>
-              <strong>Подарок Мастера Сплинтера</strong>
-              <span>Нужны монеты на новый бустер или Мега-Сундучок? Забирай +150 монет!</span>
-            </div>
-          </div>
-          <button className="secondary-btn gift-btn" onClick={handleClaimSplinterGift}>
-            <Gift size={15} /> Забрать +150
-          </button>
         </div>
       </div>
 

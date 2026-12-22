@@ -285,12 +285,14 @@ export default function App() {
   const handleMatchEnd = (
     winner: 'player' | 'ai' | 'draw',
     cubesDelta: number,
-    coinsEarned: number
+    coinsEarned: number,
+    rankPointsEarned: number
   ) => {
     setProfile((prev) => ({
       ...prev,
       coins: prev.coins + coinsEarned,
       mutagen: Math.max(0, prev.mutagen + cubesDelta),
+      rankPoints: (prev.rankPoints ?? 0) + rankPointsEarned,
       wins: prev.wins + (winner === 'player' ? 1 : 0),
       matches: prev.matches + 1,
     }));
@@ -460,6 +462,7 @@ export default function App() {
               game={game}
               setGame={setGame}
               rankCubes={profile.mutagen}
+              rankPoints={profile.rankPoints}
               coins={profile.coins}
               onMatchEnd={handleMatchEnd}
               onNewMatch={handleBeginOperation}
