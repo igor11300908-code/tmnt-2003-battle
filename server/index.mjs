@@ -35,13 +35,47 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const reqPath = (req.url || '/').split('?')[0];
+  const reqPath = decodeURIComponent((req.url || '/').split('?')[0]);
   let filePath = path.join(DIST_DIR, reqPath === '/' ? 'index.html' : reqPath);
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     filePath = path.join(DIST_DIR, 'index.html');
   }
   const ext = path.extname(filePath).toLowerCase();
-  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+  const contentType = MIME[ext] || 'application/octet-stream';
+  const stat = fs.statSync(filePath);
+  const total = stat.size;
+  const isAsset = ext !== '.html';
+  const cacheHeader = isAsset ? 'public, max-age=86400' : 'no-cache';
+
+  // Full HTTP Range (206 Partial Content) support so MP3 audio plays & replays reliably in Chrome/Safari!
+  const range = req.headers.range;
+  if (range) {
+    const match = /bytes=(\d*)-(\d*)/.exec(range);
+    const start = match && match[1] ? Number(match[1]) : 0;
+    const end = match && match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+    if (start >= total || start > end) {
+      res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+      res.end();
+      return;
+    }
+    const chunkSize = end - start + 1;
+    res.writeHead(206, {
+      'Content-Type': contentType,
+      'Content-Range': `bytes ${start}-${end}/${total}`,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': chunkSize,
+      'Cache-Control': cacheHeader,
+    });
+    fs.createReadStream(filePath, { start, end }).pipe(res);
+    return;
+  }
+
+  res.writeHead(200, {
+    'Content-Type': contentType,
+    'Content-Length': total,
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': cacheHeader,
+  });
   fs.createReadStream(filePath).pipe(res);
 });
 
